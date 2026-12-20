@@ -1,18 +1,36 @@
-const express = require("express");
-const cors = require("cors");
-require("dotenv").config();
+import './config/env.js';
+import bcrypt from 'bcryptjs';
+import { createApp } from './src/app.js';
+import { pool, connectMongo } from './src/db.js';
+import { transporter, mailConfigured } from './config/email.js';
 
-const app = express();
+async function seedAdmin() {
+  const { ADMIN_EMAIL: email, ADMIN_PASSWORD: password } = process.env;
+  if (!email || !password) return;
+  const { rowCount } = await pool.query('SELECT 1 FROM users WHERE lower(email)=lower($1)', [email]);
+  if (rowCount) return;
+  await pool.query("INSERT INTO users (full_name,email,password_hash,role) VALUES ('System Admin',$1,$2,'ADMIN')",
+    [email.toLowerCase(), await bcrypt.hash(password, 10)]);
+}
 
-app.use(cors());
-app.use(express.json());
+const missing = ['POSTGRES_URL', 'MONGODB_URI', 'JWT_SECRET'].filter(k => !process.env[k]);
+if (process.env.JWT_SECRET && process.env.JWT_SECRET.length < 32) {
+  throw new Error('JWT_SECRET must be at least 32 characters');
+}
+if (missing.length) {
+  console.warn('API unavailable. Configure backend/.env:', missing.join(', '));
+} else {
+  await pool.query('SELECT 1');
+  await connectMongo();
+  await seedAdmin();
+}
 
-app.get("/", (req, res) => {
-  res.send("Backend is running!");
-});
-
-const PORT = process.env.PORT || 5000;
-
-app.listen(PORT, () => {
-  console.log(`Server running on port ${PORT}`);
-});
+const port = Number(process.env.PORT || 4000);
+createApp({ ready: !missing.length }).listen(port, () => console.log('UniMarket listening on port', port));
+if (mailConfigured) {
+  transporter.verify()
+    .then(() => console.log('SMTP connected successfully'))
+    .catch(error => console.warn('SMTP verification failed', error.code));
+} else {
+  console.warn('Email disabled. Configure EMAIL_USER and EMAIL_PASS.');
+}

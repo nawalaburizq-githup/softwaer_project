@@ -1,0 +1,274 @@
+// UniMarket – ERD (PostgreSQL on Neon)
+// Paste this file into https://dbdiagram.io to render the diagram.
+// MongoDB collections are documented at the bottom (DBML describes SQL only).
+
+Project UniMarket {
+  database_type: 'PostgreSQL'
+  Note: 'University marketplace: sell, borrow and exchange study materials.'
+}
+
+// ───────────── Enums (implemented as VARCHAR + CHECK, mapped with @Enumerated(STRING)) ─────────────
+
+Enum user_role {
+  STUDENT
+  MODERATOR
+  ADMIN
+}
+
+Enum offer_type {
+  SALE
+  BORROW
+  EXCHANGE
+}
+
+Enum product_condition {
+  NEW
+  LIKE_NEW
+  GOOD
+  FAIR
+}
+
+Enum product_status {
+  AVAILABLE
+  RESERVED
+  SOLD
+  BORROWED
+  HIDDEN
+}
+
+Enum order_status {
+  PENDING
+  ACCEPTED
+  REJECTED
+  CANCELLED
+  COMPLETED
+  RETURNED [note: 'BORROW orders only']
+}
+
+Enum report_reason {
+  SPAM
+  INAPPROPRIATE
+  FAKE
+  OTHER
+}
+
+Enum report_status {
+  PENDING
+  REVIEWED
+  DISMISSED
+  ACTION_TAKEN
+}
+
+Enum import_status {
+  PREVIEW
+  CONFIRMED
+  COMPLETED
+  FAILED
+}
+
+// ───────────── Reference data ─────────────
+
+Table universities {
+  id bigint [pk, increment]
+  name varchar(150) [not null, unique]
+  city varchar(100)
+}
+
+Table majors {
+  id bigint [pk, increment]
+  name varchar(150) [not null, unique]
+  faculty varchar(150)
+}
+
+Table categories {
+  id bigint [pk, increment]
+  name varchar(80) [not null, unique]
+  parent_id bigint [ref: > categories.id, note: 'optional sub-category']
+}
+
+// ───────────── Core ─────────────
+
+Table users {
+  id bigint [pk, increment]
+  full_name varchar(120) [not null]
+  email varchar(150) [not null, unique]
+  password_hash varchar(255) [not null, note: 'BCrypt']
+  phone varchar(20)
+  role user_role [not null, default: 'STUDENT']
+  university_id bigint [ref: > universities.id]
+  major_id bigint [ref: > majors.id]
+  is_active boolean [not null, default: true]
+  created_at timestamp [not null, default: `now()`]
+  updated_at timestamp [not null, default: `now()`]
+}
+
+Table products {
+  id bigint [pk, increment]
+  owner_id bigint [not null, ref: > users.id]
+  category_id bigint [not null, ref: > categories.id]
+  major_id bigint [ref: > majors.id]
+  university_id bigint [ref: > universities.id]
+  title varchar(200) [not null]
+  description text
+  course_code varchar(20) [note: 'e.g. CS201 – Decision 1']
+  course_name varchar(150) [note: 'e.g. Data Structures – Decision 1']
+  isbn varchar(20) [note: 'filled from Open Library']
+  author varchar(150)
+  cover_image_url varchar(500)
+  price numeric(10,2)
+  condition product_condition [not null]
+  offer_type offer_type [not null, note: 'one type per listing – Decision 2']
+  status product_status [not null, default: 'AVAILABLE']
+  view_count int [not null, default: 0]
+  created_at timestamp [not null, default: `now()`]
+  updated_at timestamp [not null, default: `now()`]
+  deleted_at timestamp [note: 'soft delete']
+
+  indexes {
+    (status, offer_type, category_id) [name: 'idx_products_filter']
+    owner_id [name: 'idx_products_owner']
+    isbn [name: 'idx_products_isbn']
+  }
+
+  Note: '''
+  CHECK (price IS NULL OR price >= 0)
+  CHECK ((offer_type = 'SALE' AND price IS NOT NULL) OR offer_type <> 'SALE')
+  GIN index (pg_trgm) on title, course_name for text search & ranking.
+  '''
+}
+
+Table product_images {
+  id bigint [pk, increment]
+  product_id bigint [not null, ref: > products.id, note: 'ON DELETE CASCADE']
+  url varchar(500) [not null]
+  sort_order int [not null, default: 0]
+}
+
+Table orders {
+  id bigint [pk, increment]
+  product_id bigint [not null, ref: > products.id]
+  requester_id bigint [not null, ref: > users.id]
+  order_type offer_type [not null, note: 'same enum as products – Decision 3']
+  status order_status [not null, default: 'PENDING']
+  offered_product_id bigint [ref: > products.id, note: 'EXCHANGE only']
+  borrow_start date [note: 'BORROW only']
+  borrow_end date [note: 'BORROW only']
+  note text
+  cancelled_by bigint [ref: > users.id, note: 'Decision 7']
+  completed_at timestamp [note: 'Decision 5']
+  returned_at timestamp [note: 'Decision 6']
+  created_at timestamp [not null, default: `now()`]
+  updated_at timestamp [not null, default: `now()`]
+
+  indexes {
+    product_id [name: 'idx_orders_product']
+    (requester_id, status) [name: 'idx_orders_requester_status']
+  }
+
+  Note: '''
+  owner is derived via products.owner_id (Decision 8 – no duplicated owner_id).
+  UNIQUE (product_id, requester_id) WHERE status = 'PENDING'   -- partial index
+  CHECK (borrow_end IS NULL OR borrow_start IS NULL OR borrow_end >= borrow_start)
+  '''
+}
+
+Table favorites {
+  user_id bigint [not null, ref: > users.id]
+  product_id bigint [not null, ref: > products.id]
+  created_at timestamp [not null, default: `now()`]
+
+  indexes {
+    (user_id, product_id) [pk]
+  }
+}
+
+Table reports {
+  id bigint [pk, increment]
+  reporter_id bigint [not null, ref: > users.id]
+  product_id bigint [not null, ref: > products.id]
+  reason report_reason [not null]
+  details text
+  status report_status [not null, default: 'PENDING']
+  reviewed_by bigint [ref: > users.id, note: 'moderator / admin']
+  reviewed_at timestamp
+  created_at timestamp [not null, default: `now()`]
+
+  indexes {
+    (reporter_id, product_id) [unique]
+    status [name: 'idx_reports_status']
+  }
+}
+
+// ───────────── Personalization ─────────────
+
+Table user_preferences {
+  user_id bigint [pk, ref: - users.id, note: '1:1 with users']
+  preferred_major_id bigint [ref: > majors.id]
+  preferred_university_id bigint [ref: > universities.id]
+  preferred_city varchar(100)
+  email_notifications boolean [not null, default: true]
+}
+
+Table user_notification_categories {
+  user_id bigint [not null, ref: > users.id]
+  category_id bigint [not null, ref: > categories.id]
+
+  indexes {
+    (user_id, category_id) [pk]
+  }
+}
+
+// ───────────── Bulk import ─────────────
+
+Table import_jobs {
+  id bigint [pk, increment]
+  admin_id bigint [not null, ref: > users.id]
+  file_name varchar(255) [not null]
+  total_rows int [not null, default: 0]
+  success_rows int [not null, default: 0]
+  failed_rows int [not null, default: 0]
+  status import_status [not null, default: 'PREVIEW']
+  created_at timestamp [not null, default: `now()`]
+
+  Note: 'Per-row results are stored in MongoDB collection import_results.'
+}
+
+// ───────────── Groups (colour the diagram) ─────────────
+
+TableGroup reference_data {
+  universities
+  majors
+  categories
+}
+
+TableGroup marketplace {
+  users
+  products
+  product_images
+  orders
+  favorites
+  reports
+}
+
+TableGroup personalization_and_admin {
+  user_preferences
+  user_notification_categories
+  import_jobs
+}
+
+/*
+───────────── MongoDB collections (not rendered) ─────────────
+IDs such as userId / orderId hold PostgreSQL ids; no cross-DB FK, validated in services.
+
+notifications   { userId, type, title, body, data{orderId, productId}, read, emailSent, createdAt }
+                index { userId: 1, read: 1, createdAt: -1 }
+
+activity_logs   { actorId, action, entityType, entityId, changes{...}, createdAt }
+                optional TTL index on createdAt
+
+messages        { orderId, senderId, receiverId, content, readAt, createdAt }
+                index { orderId: 1, createdAt: 1 }
+
+import_results  { importJobId, row, status, error, rawData{...} }
+                index { importJobId: 1 }
+*/
