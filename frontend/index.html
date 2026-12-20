@@ -4,21 +4,20 @@
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <meta name="theme-color" content="#4d5a2c">
-  <meta name="description" content="UniMarket - منصة لبيع واستعارة وتبادل المستلزمات الجامعية بين الطلاب">
+  <meta name="description" content="UniMarket - منصة لاستعارة وتبادل الكتب والسلايدات الجامعية بين الطلاب">
   <title>UniMarket</title>
   <script>try{document.documentElement.dataset.theme=JSON.parse(localStorage.getItem("mk5_theme"))||"olive"}catch(e){}</script>
   <link rel="icon" href="assets/icon.svg">
   <link rel="stylesheet" href="css/style.css">
 </head>
 <body>
-  <p class='demo-note'>نسخة تجريبية تحفظ البيانات في هذا المتصفح فقط. استخدم بيانات وهمية.</p>
   <header class="site">
     <div class="inner">
       <a class="brand" href="#home">UniMarket</a>
       <nav class="main-nav" aria-label="التنقل الرئيسي">
         <a href="#home" data-r="home">الرئيسية</a>
         <a href="#add" data-r="add">أضف إعلاناً</a>
-        <a href="#reqs" data-r="reqs">طلباتي</a>
+        <a href="#reqs" data-r="reqs">طلباتي<i class="badge" id="rb" hidden>0</i></a>
         <a href="#notes" data-r="notes">الإشعارات<i class="badge" id="nb" hidden>0</i></a>
       </nav>
       <div class="head-actions">
@@ -41,7 +40,7 @@
   <main id="view"></main>
 
   <footer class="site-foot">
-    <div class="inner">UniMarket - السوق الجامعي لتبادل وبيع واستعارة المستلزمات الجامعية</div>
+    <div class="inner">UniMarket - السوق الجامعي لاستعارة وتبادل الكتب والسلايدات</div>
   </footer>
 
   <div class="scrim" id="scrim"></div>
