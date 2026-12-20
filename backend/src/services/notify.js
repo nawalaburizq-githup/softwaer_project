@@ -1,6 +1,6 @@
 import { ObjectId } from 'mongodb';
 import { mongoDb, pool } from '../db.js';
-import { sendEmail } from './brevo.js';
+import { sendEmail } from '../../config/email.js';
 
 export async function notify(userId, type, message, refId = null) {
   await mongoDb().collection('notifications').insertOne({ userId, type, message, refId, read: false, createdAt: new Date() });

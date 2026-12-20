@@ -1,7 +1,6 @@
 import express from 'express';
 import cors from 'cors';
 import path from 'node:path';
-import fs from 'node:fs';
 import { fileURLToPath } from 'node:url';
 import { attachUser, required } from './middleware/auth.js';
 import { errorHandler } from './utils.js';
@@ -12,14 +11,19 @@ import orders from './routes/orders.js';
 import { favorites, reports, notifications, preferences, external } from './routes/misc.js';
 import { admin, moderation } from './routes/admin.js';
 
-export function createApp() {
+export function createApp({ ready = true } = {}) {
   const app = express();
   const origins = process.env.CORS_ORIGINS?.split(',').map((s) => s.trim());
   app.use(cors({ origin: origins?.includes('*') || !origins ? true : origins }));
   app.use(express.json({ limit: '1mb' }));
   app.use(attachUser);
 
-  app.get('/api/health', (_q, res) => res.json({ ok: true }));
+  const frontend = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '../../frontend');
+  app.use(express.static(frontend));
+  app.get('/api/health', (_q, res) => res.status(ready ? 200 : 503).json({ ok: ready }));
+  if (!ready) {
+    app.use('/api', (_q, res) => res.status(503).json({ message: 'API configuration incomplete' }));
+  }
   app.use('/api/auth', auth);
   app.use('/api/me', meRouter);
   app.use('/api/ref', ref);
@@ -34,12 +38,6 @@ export function createApp() {
   app.use('/api/moderation', required, moderation);
   app.use('/api', (_q, res) => res.status(404).json({ message: 'المسار غير موجود' }));
 
-  // Optional: serve the built React app (copy client/dist to server/public)
-  const pub = path.join(path.dirname(fileURLToPath(import.meta.url)), '..', 'public');
-  if (fs.existsSync(pub)) {
-    app.use(express.static(pub));
-    app.get('*', (_q, res) => res.sendFile(path.join(pub, 'index.html')));
-  }
   app.use(errorHandler);
   return app;
 }

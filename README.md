@@ -1,54 +1,41 @@
-# UniMarket — React + Node.js/Express
+# UniMarket
 
-```
-unimarket-react/
-├── server/   Express API  (PostgreSQL on Neon + MongoDB Atlas)
-└── client/   React (Vite) interface
-```
+سوق جامعي لبيع المستلزمات الدراسية واستعارتها وتبادلها. يقدّم Express واجهة HTML وCSS وJavaScript وواجهات API على المنفذ 4000.
 
-## 1. Databases
-1. **Neon:** run your `docs/database/schema.sql` in the Neon SQL editor, then insert a few rows into `universities` and `majors`.
-2. **Atlas:** collections `notifications` and `activity_logs` are created automatically.
+**حالة المشروع**
+الواجهة نموذج تجريبي يستخدم `localStorage`. استخدم بيانات وهمية فقط. اختيار الدور في العرض التجريبي لا يمنح صلاحيات على الخادم. لم تُربط النماذج بعد بحسابات الخادم أو ببيانات الطلبات الفعلية.
 
-## 2. Server
-```
-cd server
-cp .env.example .env      # fill in YOUR connection strings (never commit .env)
-npm install
-npm test
-npm run dev               # http://localhost:4000
-```
-Neon note: use `?sslmode=require` only — remove `&channel_binding=require` (the `pg` driver does not support it).
-`ADMIN_EMAIL` / `ADMIN_PASSWORD` create the first ADMIN when the server starts.
+## تشغيل المشروع
 
-## 3. Client
-```
-cd client
-npm install
-npm run dev               # http://localhost:5173  (calls to /api are proxied to :4000)
+استخدم Node.js 22 أو أحدث. افتح PowerShell من جذر المشروع وشغّل الأوامر التالية.
+
+```powershell
+cd backend
+npm ci
+if (!(Test-Path .env)) { Copy-Item .env.example .env }
+npm start
 ```
 
-## 4. Deploy (one service)
-```
-cd client && npm run build
-cp -r dist ../server/public
-cd ../server && npm start
-```
-On Render: root directory `server`, build `npm install`, start `npm start`, and add the same variables as in `.env`.
+افتح [الواجهة المحلية](http://localhost:4000). لتجربة حساب طالب اختر «حساب جديد» وأدخل اسمًا ورقمًا تجريبيًا من 6 إلى 10 أرقام. تتوفر أيضًا معاينة للمشرف والمدير. للتطوير استخدم `npm run dev` وللاختبارات `npm test` من مجلد `backend`.
 
-## 5. API summary
-| Path | Who |
+## تفعيل الخدمات
+
+1. نفّذ [مخطط PostgreSQL](docs/database/schema.sql) على قاعدة التطوير وأضف بيانات الجامعات والتخصصات. راجع [رسم العلاقات](docs/database/erd.dbml).
+2. ضع روابط الاتصال في `POSTGRES_URL` و`MONGODB_URI` داخل `backend/.env`. يخزّن MongoDB الإشعارات وسجل النشاطات.
+3. عيّن `JWT_SECRET` إلى قيمة عشوائية سرية لا تقل عن 32 حرفًا. أعد تشغيل السيرفر وتحقق من [حالة API](http://localhost:4000/api/health). عند نقص الإعدادات تظل الواجهة متاحة وتعيد مسارات API الرمز 503.
+4. لإرسال إشعار الطلب الجديد استخدم عنوان Gmail في `EMAIL_USER` وكلمة مرور التطبيق في `EMAIL_PASS`. الإعداد الافتراضي هو SMTP مع STARTTLS على المنفذ 587. يتحقق السيرفر من الاتصال عند التشغيل دون إرسال رسالة.
+
+احتفظ بالأسرار محليًا وشارك أسماء الإعدادات فقط عبر [ملف المثال](backend/.env.example). عند النشر يلزم وجود مجلدي الواجهة والسيرفر معًا.
+
+## تنظيم العمل
+
+| المسار | المحتوى |
 |---|---|
-| POST /api/auth/register, /login · GET /api/me | public / logged in |
-| GET /api/products?q=&categoryId=&offerType=&majorId=&maxPrice=&page=&size= | public (ranked, paged) |
-| GET /api/products/mine, /:id · POST · PUT /:id · DELETE /:id | owner / staff |
-| POST /api/orders · GET /mine, /incoming · PATCH /:id/status | student |
-| GET/PUT/DELETE /api/favorites | student |
-| POST /api/reports | student |
-| GET/PATCH /api/moderation/reports | MODERATOR, ADMIN |
-| GET /api/notifications, /unread-count · POST /:id/read, /read-all | student |
-| GET/PUT /api/preferences | student |
-| GET /api/external/books/:isbn (Open Library) | logged in |
-| GET /api/admin/dashboard, /users · PATCH /users/:id · POST /import/books/preview, /confirm | ADMIN |
+| `frontend/` | الصفحة والتنسيقات والبرمجيات والأيقونات |
+| `backend/src/` | مسارات Express والصلاحيات والخدمات والوصول إلى البيانات |
+| `backend/config/` | إعدادات البيئة والبريد |
+| `backend/test/` | اختبارات CSV والإشعارات وتقديم الواجهة وجاهزية API |
+| [دليل API](docs/api/README.md) | المسارات المطلوبة لربط الواجهة |
+| `docs/database/` | ملفات SQL وDBML |
 
-Order flow: `PENDING → ACCEPTED | REJECTED | CANCELLED`, `ACCEPTED → COMPLETED | CANCELLED`, `COMPLETED → RETURNED` (borrow only).
+ابدأ تغييراتك من آخر نسخة من `main` وافتح طلب دمج لمراجعتها. يحتفظ فرع `archive` بالنسخة السابقة وملفات ZIP الأصلية. الواجهة الحالية مستخرجة من `unimarket-ui (1).zip` مع فصل الدخول التجريبي عن حسابات الخادم.
