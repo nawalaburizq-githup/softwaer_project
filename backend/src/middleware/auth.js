@@ -1,5 +1,7 @@
+
 import jwt from 'jsonwebtoken';
-import { HttpError } from '../utils.js';
+import { pool } from '../db.js';
+import { wrap, HttpError } from '../utils.js';
 
 const secret = () => {
   const s = process.env.JWT_SECRET;
@@ -9,17 +11,21 @@ const secret = () => {
 
 export const signToken = (user) => jwt.sign({ role: user.role }, secret(), { subject: String(user.id), expiresIn: '24h' });
 
-/** Reads "Authorization: Bearer <jwt>"; invalid tokens are treated as anonymous. */
-export function attachUser(req, _res, next) {
-  const h = req.headers.authorization;
-  if (h?.startsWith('Bearer ')) {
-    try {
-      const p = jwt.verify(h.slice(7), secret());
-      req.user = { id: Number(p.sub), role: p.role };
-    } catch { /* anonymous */ }
+// Reload role and status so a disabled account cannot keep using a previous session.
+export const attachUser = wrap(async (req, _res, next) => {
+  const header = req.headers.authorization;
+  if (!header?.startsWith('Bearer ')) return next();
+  let token;
+  try {
+    token = jwt.verify(header.slice(7), secret(), { algorithms: ['HS256'] });
+  } catch {
+    throw new HttpError(401, 'انتهت الجلسة أو بياناتها غير صالحة');
   }
+  const { rows: [user] } = await pool.query('SELECT id, role, is_active FROM users WHERE id=$1', [token.sub]);
+  if (!user?.is_active) throw new HttpError(403, 'الحساب غير متاح');
+  req.user = user;
   next();
-}
+});
 
 export const required = (req, _res, next) => (req.user ? next() : next(new HttpError(401, 'يجب تسجيل الدخول')));
 

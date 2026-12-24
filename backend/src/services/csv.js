@@ -1,3 +1,4 @@
+
 /** Minimal CSV line parser: commas, double-quoted fields, "" as an escaped quote. */
 export function parseCsvLine(line) {
   const out = []; let sb = ''; let quoted = false;
@@ -10,38 +11,48 @@ export function parseCsvLine(line) {
     else if (ch === ',') { out.push(sb); sb = ''; }
     else sb += ch;
   }
+  if (quoted) throw new Error('علامة اقتباس غير مغلقة');
   out.push(sb);
   return out;
 }
 
-/**
- * Validates the lines of a CSV with columns isbn,title,price.
- * `existingIsbns` is a Set of ISBNs the admin already has in the database.
- */
-export function validateBooks(lines, existingIsbns = new Set(), maxRows = 1000) {
-  if (!lines.length) throw Object.assign(new Error('الملف لا يحتوي بيانات'), { status: 400 });
-  const header = parseCsvLine(lines[0]).map((h) => h.replace('\uFEFF', '').trim().toLowerCase());
-  const [iIsbn, iTitle, iPrice] = ['isbn', 'title', 'price'].map((h) => header.indexOf(h));
-  if (iIsbn < 0 || iTitle < 0 || iPrice < 0) throw Object.assign(new Error('الأعمدة المطلوبة: isbn,title,price'), { status: 400 });
-  if (lines.length - 1 > maxRows) throw Object.assign(new Error(`الحد الأقصى ${maxRows} سجل`), { status: 400 });
-
-  const valid = [], errors = [], seen = new Set();
-  let total = 0;
-  for (let i = 1; i < lines.length; i++) {
-    if (!lines[i].trim()) continue;
-    total++;
-    const line = i + 1, c = parseCsvLine(lines[i]);
-    const isbn = (c[iIsbn] ?? '').replace(/[\s-]/g, '');
-    const title = (c[iTitle] ?? '').trim();
-    const priceTxt = (c[iPrice] ?? '').trim();
-    const price = Number(priceTxt);
-    if (!/^(\d{9}[\dXx]|\d{13})$/.test(isbn)) { errors.push({ line, message: 'ISBN غير صالح' }); continue; }
-    if (!title) { errors.push({ line, message: 'اسم الكتاب مطلوب' }); continue; }
-    if (priceTxt === '' || !Number.isFinite(price) || price < 0) { errors.push({ line, message: 'السعر غير صالح' }); continue; }
-    if (seen.has(isbn)) { errors.push({ line, message: 'ISBN مكرر داخل الملف' }); continue; }
-    seen.add(isbn);
-    if (existingIsbns.has(isbn)) { errors.push({ line, message: 'ISBN موجود مسبقاً في قاعدة البيانات' }); continue; }
-    valid.push({ line, isbn, title, price });
+const bookKey = (title, doctor) => JSON.stringify([title.trim().toLowerCase(), doctor.trim().toLowerCase()]);
+export function validateBooks(lines, existing = [], maxRows = 1000) {
+  const records = lines.map((line, i) => ({ line: i + 1, text: line.trim() })).filter(r => r.text);
+  if (!records.length || records[0].text.length > 4096) throw new Error('ملف CSV فارغ أو السطر الأول طويل جداً');
+  const header = parseCsvLine(records[0].text).map(s => s.trim().toLowerCase());
+  const titleIndex = header.findIndex(h => ['title','اسم الكتاب'].includes(h));
+  const doctorIndex = header.findIndex(h => ['doctor','doctorname','doctor_name','اسم الدكتور'].includes(h));
+  const isbnIndex = header.indexOf('isbn');
+  const hasHeader = titleIndex >= 0 || doctorIndex >= 0 || isbnIndex >= 0;
+  if (hasHeader) {
+    if (titleIndex < 0 || doctorIndex < 0 || header.length !== (isbnIndex < 0 ? 2 : 3)) {
+      throw new Error('الأعمدة المطلوبة title,doctorName وisbn اختياري');
+    }
+    records.shift();
   }
-  return { totalRows: total, validRows: valid.length, failedRows: errors.length, valid, errors };
+  if (!records.length || records.length > maxRows) throw new Error('عدد الصفوف المطلوب من 1 إلى ' + maxRows);
+  const names = new Set(existing.map(b => bookKey(b.title, b.doctor_name ?? '')));
+  const isbns = new Set(existing.map(b => b.isbn).filter(Boolean));
+  const valid = [], errors = [];
+  for (const { line, text } of records) {
+    try {
+      if (text.length > 4096) throw new Error('سطر طويل جداً');
+      const cells = parseCsvLine(text).map(s => s.trim());
+      if (hasHeader ? cells.length !== header.length : ![2,3].includes(cells.length)) throw new Error('عدد الأعمدة غير صحيح');
+      const title = cells[hasHeader ? titleIndex : 0];
+      const doctorName = cells[hasHeader ? doctorIndex : 1];
+      const isbn = (cells[hasHeader ? isbnIndex : 2] || '').replace(/[\s-]/g, '').toUpperCase() || null;
+      if (!title || title.length > 200 || doctorName.length < 3 || doctorName.length > 60 || text.includes('\0')) throw new Error('تحقق من اسم الكتاب والدكتور');
+      if (isbn && !/^(?:\d{9}[\dX]|\d{13})$/.test(isbn)) throw new Error('ISBN غير صالح');
+      const key = bookKey(title, doctorName);
+      if (names.has(key) || (isbn && isbns.has(isbn))) throw new Error('كتاب مكرر');
+      names.add(key);
+      if (isbn) isbns.add(isbn);
+      valid.push({ line, title, doctorName, isbn });
+    } catch (e) {
+      errors.push({ line, message: e.message });
+    }
+  }
+  return { totalRows: records.length, validRows: valid.length, failedRows: errors.length, valid, errors };
 }

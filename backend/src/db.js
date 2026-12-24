@@ -1,3 +1,4 @@
+
 import pg from 'pg';
 import { MongoClient } from 'mongodb';
 
@@ -15,6 +16,8 @@ export async function connectMongo() {
   await mongo.connect();
   mdb = mongo.db(process.env.MONGODB_DB || 'uniMarket');
   await mdb.collection('notifications').createIndex({ userId: 1, createdAt: -1 });
+  await mdb.collection('support_messages').createIndex({ from: 1, createdAt: -1 });
+  await mdb.collection('support_messages').createIndex({ to: 1, createdAt: -1 });
   await mdb.collection('activity_logs').createIndex({ userId: 1, createdAt: -1 });
 }
 

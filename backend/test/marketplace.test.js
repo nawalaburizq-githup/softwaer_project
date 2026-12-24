@@ -1,0 +1,135 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import { readFile } from 'node:fs/promises';
+import { PGlite } from '@electric-sql/pglite';
+import { pg_trgm } from '@electric-sql/pglite/contrib/pg_trgm';
+import { MongoClient } from 'mongodb';
+
+Object.assign(process.env, {
+  JWT_SECRET: 'test-only'.repeat(5), POSTGRES_URL: 'postgres://localhost/test',
+  MONGODB_URI: 'mongodb://localhost', EMAIL_USER: '', EMAIL_PASS: '',
+});
+const { createApp } = await import('../src/app.js');
+const { pool, connectMongo } = await import('../src/db.js');
+
+test('marketplace API with isolated PostgreSQL and stubbed notifications', async t => {
+  const db = new PGlite({ extensions: { pg_trgm } });
+  t.after(() => db.close());
+  for (const file of ['schema.sql','migrations/001_learning_materials.sql','migrations/002_after_api_update.sql']) {
+    await db.exec(await readFile(new URL('../../docs/database/' + file, import.meta.url), 'utf8'));
+  }
+  const query = async (sql, params) => {
+    const { rows, affectedRows } = await db.query(sql, params);
+    return { rows, rowCount: rows.length || affectedRows };
+  };
+  t.mock.method(pool, 'query', query);
+  t.mock.method(pool, 'connect', async () => ({ query, release() {} }));
+  const notices = [];
+  const messages = [];
+  const support = {
+    createIndex() {},
+    insertOne(doc) { messages.push(doc); return { insertedId: '000000000000000000000001' }; },
+    find(filter) {
+      const rows = messages.filter(m => Object.keys(filter).every(k => m[k] === filter[k]));
+      return { sort() { return this; }, skip() { return this; }, limit() { return this; }, toArray() { return rows; } };
+    },
+  };
+  t.mock.method(MongoClient.prototype, 'connect', async () => {});
+  t.mock.method(MongoClient.prototype, 'db', () => ({
+    collection: name => name === 'support_messages' ? support : ({ createIndex() {}, insertOne(doc) { notices.push(doc); } }),
+  }));
+  await connectMongo();
+  const server = createApp().listen(0, '127.0.0.1');
+  await new Promise(resolve => server.once('listening', resolve));
+  t.after(() => server.close());
+  const request = async (method, path, token, data, expected = 200) => {
+    const headers = token ? { Authorization: 'Bearer ' + token } : {};
+    const form = data instanceof FormData;
+    if (!form && data) headers['Content-Type'] = 'application/json';
+    const res = await fetch('http://127.0.0.1:' + server.address().port + '/api' + path, {
+      method, headers, body: form ? data : JSON.stringify(data),
+    });
+    const out = res.status === 204 ? null : await res.json();
+    assert.equal(res.status, expected, method + ' ' + path + ' ' + res.status + ' ' + (out?.message ?? ''));
+    return out;
+  };
+  const seed = await readFile(new URL('../../docs/database/seed_reference.sql', import.meta.url), 'utf8');
+  await db.exec(seed);
+  await db.exec(seed);
+  const courses = await request('GET','/ref/courses');
+  assert.equal(courses.length, 15);
+  const course = courses.find(c => c.courseCode === 'SDEV 3308');
+  assert.equal(course.courseName, 'أطر تطوير البرمجيات');
+  const subset = await request('GET','/ref/courses?universityId='+course.universityId+'&majorId='+course.majorId);
+  assert.equal(subset.length, 3);
+  assert.ok(subset.every(c => c.majorId === course.majorId && c.universityId === course.universityId));
+  await request('GET','/ref/courses?majorId=abc',null,undefined,400);
+  const password = 'test-password';
+  const signup = n => ({ studentNumber:'00000'+n, fullName:'Student '+n, email:n+'@example.test', password });
+  const users = [];
+  for (const n of [1,2,3,4]) users.push(await request('POST','/auth/register',null,signup(n),201));
+  const [owner, reader, other] = users.map(u => u.token);
+  await request('POST','/auth/register',null,{...signup(5),studentNumber:'000001'},409);
+  await request('POST','/auth/login',null,{ studentNumber:'000001',password });
+  await request('POST','/auth/login',null,{ email:signup(1).email,password },401);
+  await db.query("UPDATE users SET role='ADMIN' WHERE id=4");
+  const { token: admin } = await request('POST','/auth/login',null,{email:signup(4).email,password});
+  await request('GET','/admin/dashboard',reader,undefined,403);
+  const cats = await request('GET','/ref/categories');
+  const book = { title:'Calculus', categoryId:cats.find(c=>c.name==='Books').id,
+    doctorName:'Sam', condition:'GOOD', offerType:'BORROW', loanPeriod:'WEEK' };
+  await request('POST','/products',owner,{...book,offerType:'SALE'},400);
+  await request('POST','/products',owner,{...book,price:5},400);
+  const { id } = await request('POST','/products',owner,book,201);
+  await request('PUT','/products/'+id,other,book,403);
+  await request('PUT','/products/'+id,owner,{...book,pickupPlace:'Library'});
+  for (const sort of ['rel','new']) {
+    const found = await request('GET','/products?q=Sam&sort='+sort);
+    assert.equal(found.content[0].pickupPlace,'Library');
+  }
+  const borrow = { productId:id,orderType:'BORROW' };
+  await request('POST','/orders',owner,borrow,400);
+  const first = await request('POST','/orders',reader,borrow,201);
+  await request('POST','/orders',reader,borrow,409);
+  await request('POST','/orders',other,borrow,201);
+  const change = (order,status,who=owner,code=200) =>
+    request('PATCH','/orders/'+order.id+'/status',who,{status},code);
+  await change(first,'ACCEPTED',reader,403);
+  await change(first,'ACCEPTED');
+  assert.equal((await request('GET','/orders/mine',other))[0].status,'REJECTED');
+  await change(first,'COMPLETED');
+  await request('DELETE','/products/'+id,owner,undefined,409);
+  await change(first,'RETURNED');
+  assert.equal((await request('GET','/products/'+id)).status,'AVAILABLE');
+  const slide = { categoryId:cats.find(c=>c.name==='Slides').id, title:'Science', doctorName:'Maya',
+    materialFormat:'DIGITAL', offerType:'EXCHANGE', exchangeWant:'Biology' };
+  await request('POST','/products',owner,{...slide,condition:'GOOD'},400);
+  const item = await request('POST','/products',owner,slide,201);
+  const swap = { productId:item.id, orderType:'EXCHANGE' };
+  await request('POST','/orders',reader,swap,400);
+  const offer = await request('POST','/orders',reader,{...swap,exchangeOfferText:'Biology'},201);
+  await change(offer,'ACCEPTED');
+  await change(offer,'COMPLETED');
+  assert.equal((await request('GET','/products/'+item.id)).status,'EXCHANGED');
+  assert.ok(notices.some(n=>n.type==='NEW_ORDER'));
+  const form = new FormData();
+  form.set('file',new Blob(['title,doctorName\nMath,Mary\nMath,Mary\n']), 'books.csv');
+  const upload = action => request('POST','/admin/import/books/'+action,admin,form);
+  assert.equal((await upload('preview')).validRows,1);
+  assert.equal((await db.query('SELECT * FROM import_jobs')).rows.length,0);
+  const imported = await upload('confirm');
+  assert.equal(imported.status,'COMPLETED');
+  assert.equal((await upload('preview')).validRows,0);
+  const job = (await db.query('SELECT * FROM import_jobs')).rows[0];
+  assert.equal(job.success_rows,1);
+  assert.equal(job.failed_rows,1);
+  await request('GET','/admin/dashboard',admin);
+  await request('POST','/support',reader,{to:'admin',kind:'Technical',text:'Please check this page'},201);
+  await request('GET','/support/inbox',reader,undefined,403);
+  assert.equal((await request('GET','/support/mine',other)).length,0);
+  await request('PATCH','/admin/users/3',admin,{role:'MODERATOR'});
+  assert.equal((await request('GET','/support/inbox',other)).length,0);
+  assert.equal((await request('GET','/support/inbox',admin)).length,1);
+  await request('PATCH','/admin/users/2',admin,{active:false});
+  await request('GET','/me',reader,undefined,403);
+});

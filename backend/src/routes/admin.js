@@ -1,3 +1,4 @@
+
 import { Router } from 'express';
 import multer from 'multer';
 import { z } from 'zod';
@@ -25,7 +26,7 @@ admin.get('/dashboard', wrap(async (_req, res) => {
   res.json({
     users, productsTotal, productsAvailable, ordersCompleted, ordersPending, reportsPending,
     productsByCategory: await rows(`SELECT c.name AS label, count(p.id) AS value FROM categories c
-      LEFT JOIN products p ON p.category_id=c.id AND p.deleted_at IS NULL GROUP BY c.name ORDER BY value DESC`),
+      LEFT JOIN products p ON p.category_id=c.id AND p.deleted_at IS NULL WHERE c.name IN ('Books','Slides') GROUP BY c.name ORDER BY value DESC`),
     productsByOfferType: await rows('SELECT offer_type AS label, count(*) AS value FROM products WHERE deleted_at IS NULL GROUP BY offer_type ORDER BY value DESC'),
     topMajors: await rows(`SELECT m.name AS label, count(*) AS value FROM products p JOIN majors m ON m.id=p.major_id
       WHERE p.deleted_at IS NULL GROUP BY m.name ORDER BY value DESC LIMIT 5`),
@@ -33,7 +34,7 @@ admin.get('/dashboard', wrap(async (_req, res) => {
 }));
 
 admin.get('/users', wrap(async (_req, res) => {
-  const { rows } = await pool.query('SELECT id, full_name, email, role, is_active, university_id, major_id, created_at FROM users ORDER BY id');
+  const { rows } = await pool.query('SELECT id, full_name, student_number, email, role, is_active, university_id, major_id, created_at FROM users ORDER BY id');
   res.json(camel(rows));
 }));
 
@@ -55,31 +56,41 @@ function csvLines(file) {
   return file.buffer.toString('utf8').replace(/^\uFEFF/, '').split(/\r?\n/);
 }
 
-async function validateFile(file, adminId) {
+async function validateFile(db, file, adminId) {
   const lines = csvLines(file);
-  const { rows } = await pool.query('SELECT isbn FROM products WHERE owner_id=$1 AND isbn IS NOT NULL AND deleted_at IS NULL', [adminId]);
-  try { return validateBooks(lines, new Set(rows.map((r) => r.isbn))); }
-  catch (e) { throw new HttpError(e.status ?? 400, e.message); }
+  const { rows } = await db.query(
+    `SELECT title,doctor_name,isbn FROM products WHERE owner_id=$1 AND deleted_at IS NULL
+     AND category_id=(SELECT id FROM categories WHERE name='Books')`, [adminId]);
+  try { return validateBooks(lines, rows); }
+  catch (e) { throw new HttpError(400, e.message); }
 }
 
-// Step 1: validate and show a summary. Nothing is saved.
 admin.post('/import/books/preview', upload.single('file'), wrap(async (req, res) => {
-  res.json(await validateFile(req.file, req.user.id));
+  res.json(await validateFile(pool, req.file, req.user.id));
 }));
 
-// Step 2: after the admin confirms, upload the same file again to save the valid rows.
 admin.post('/import/books/confirm', upload.single('file'), wrap(async (req, res) => {
-  const result = await validateFile(req.file, req.user.id);
-  const { rows: [cat] } = await pool.query("SELECT id FROM categories WHERE name='Books'");
-  if (!cat) throw new HttpError(409, 'تصنيف Books غير موجود في قاعدة البيانات');
-  await tx(async (db) => {
-    for (const b of result.valid) {
+  const result = await tx(async db => {
+    // Serialize concurrent uploads by the same owner, then re-check duplicates.
+    await db.query('SELECT id FROM users WHERE id=$1 FOR UPDATE', [req.user.id]);
+    const summary = await validateFile(db, req.file, req.user.id);
+    const { rows: [cat] } = await db.query("SELECT id FROM categories WHERE name='Books'");
+    if (!cat) throw new HttpError(409, 'تصنيف Books غير موجود');
+    if (summary.validRows) {
       await db.query(
-        "INSERT INTO products (owner_id,category_id,title,isbn,price,condition,offer_type) VALUES ($1,$2,$3,$4,$5,'GOOD','SALE')",
-        [req.user.id, cat.id, b.title, b.isbn, b.price]);
+        `INSERT INTO products (owner_id,category_id,title,doctor_name,isbn,condition,offer_type,loan_period)
+         SELECT $1,$2,b.title,b."doctorName",b.isbn,'GOOD','BORROW','AGREED'
+         FROM jsonb_to_recordset($3::jsonb) AS b(title text,"doctorName" text,isbn text)`,
+        [req.user.id, cat.id, JSON.stringify(summary.valid)]);
     }
+    const { rows: [job] } = await db.query(
+      `INSERT INTO import_jobs (admin_id,file_name,total_rows,success_rows,failed_rows,status)
+       VALUES ($1,$2,$3,$4,$5,$6) RETURNING id,status`,
+      [req.user.id, req.file.originalname.slice(0,255), summary.totalRows, summary.validRows, summary.failedRows,
+       summary.validRows ? 'COMPLETED' : 'FAILED']);
+    return { ...summary, jobId: job.id, status: job.status };
   });
-  await logActivity(req.user.id, 'BULK_IMPORT', 'product', null, { file: req.file.originalname, success: result.validRows, failed: result.failedRows });
+  await logActivity(req.user.id, 'BULK_IMPORT', 'import_job', result.jobId, { success: result.validRows, failed: result.failedRows });
   res.json(result);
 }));
 
@@ -103,7 +114,11 @@ moderation.patch('/reports/:id(\\d+)', wrap(async (req, res) => {
     const { rows: [r] } = await db.query(
       'UPDATE reports SET status=$1, reviewed_by=$2, reviewed_at=now() WHERE id=$3 RETURNING *', [d.status, req.user.id, req.params.id]);
     if (!r) throw new HttpError(404, 'البلاغ غير موجود');
-    if (d.hideProduct) await db.query("UPDATE products SET status='HIDDEN', updated_at=now() WHERE id=$1", [r.product_id]);
+    if (d.hideProduct) {
+      const hidden = await db.query("UPDATE products SET status='HIDDEN', updated_at=now() WHERE id=$1 AND status='AVAILABLE' AND deleted_at IS NULL RETURNING id", [r.product_id]);
+      if (!hidden.rows.length) throw new HttpError(409, 'الإعلان غير متاح للإخفاء');
+      await db.query("UPDATE orders SET status='REJECTED',updated_at=now() WHERE product_id=$1 AND status='PENDING'", [r.product_id]);
+    }
     return r;
   });
   await logActivity(req.user.id, 'REPORT_REVIEWED', 'report', rep.id, { status: d.status, hidden: !!d.hideProduct });

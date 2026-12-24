@@ -1,3 +1,4 @@
+
 import { Router } from 'express';
 import { z } from 'zod';
 import { pool, tx } from '../db.js';
@@ -11,51 +12,38 @@ r.use(required);
 
 const orderSchema = z.object({
   productId: z.number().int(),
-  orderType: z.enum(['SALE', 'BORROW', 'EXCHANGE']),
-  offeredProductId: z.number().int().nullish(),
-  borrowStart: z.string().regex(/^\d{4}-\d{2}-\d{2}$/).nullish(),
-  borrowEnd: z.string().regex(/^\d{4}-\d{2}-\d{2}$/).nullish(),
+  orderType: z.enum(['BORROW', 'EXCHANGE']),
+  exchangeOfferText: z.string().trim().min(1).max(150).nullish(),
+  borrowStart: z.string().date().nullish(),
+  borrowEnd: z.string().date().nullish(),
   note: z.string().max(1000).nullish(),
-});
+}).strict().refine(d => d.orderType === 'EXCHANGE'
+  ? d.exchangeOfferText && !d.borrowStart && !d.borrowEnd
+  : !d.exchangeOfferText && (!d.borrowEnd || (d.borrowStart && d.borrowStart <= d.borrowEnd)),
+  { message: 'تحقق من عرض التبادل أو تواريخ الاستعارة', path: ['orderType'] });
 
-const LIST_SQL = `SELECT o.*, p.title AS product_title, p.owner_id, u.full_name AS requester_name
+const LIST_SQL = `SELECT o.*, p.title AS product_title, p.loan_period, p.exchange_want, p.pickup_place, p.owner_id, u.full_name AS requester_name
   FROM orders o JOIN products p ON p.id = o.product_id JOIN users u ON u.id = o.requester_id`;
 
-const typeLabel = { SALE: 'شراء', BORROW: 'استعارة', EXCHANGE: 'تبادل' };
+const typeLabel = { BORROW: 'استعارة', EXCHANGE: 'تبادل' };
 const statusLabel = { ACCEPTED: 'مقبول', REJECTED: 'مرفوض', CANCELLED: 'ملغي', COMPLETED: 'تم التسليم', RETURNED: 'تم الإرجاع' };
 
 r.post('/', wrap(async (req, res) => {
   const d = parse(orderSchema, req.body);
-  const { rows: [p] } = await pool.query('SELECT * FROM products WHERE id=$1 AND deleted_at IS NULL', [d.productId]);
-  if (!p) throw new HttpError(404, 'الغرض غير موجود');
-  if (p.owner_id === req.user.id) throw new HttpError(400, 'لا يمكنك طلب غرضك الخاص');
-  if (p.status !== 'AVAILABLE') throw new HttpError(409, 'الغرض غير متاح حالياً');
-  if (p.offer_type !== d.orderType) throw new HttpError(400, `نوع الطلب لا يطابق نوع العرض (${p.offer_type})`);
-
-  let offered = null;
-  if (d.orderType === 'EXCHANGE') {
-    if (!d.offeredProductId) throw new HttpError(400, 'اختر الغرض الذي تعرضه للتبادل');
-    const { rows: [o] } = await pool.query(
-      "SELECT id FROM products WHERE id=$1 AND owner_id=$2 AND status='AVAILABLE' AND deleted_at IS NULL", [d.offeredProductId, req.user.id]);
-    if (!o) throw new HttpError(400, 'الغرض المعروض غير صالح للتبادل');
-    offered = o.id;
-  }
-  let start = null, end = null;
-  if (d.orderType === 'BORROW') {
-    start = d.borrowStart ?? null; end = d.borrowEnd ?? null;
-    if (start && end && end < start) throw new HttpError(400, 'تاريخ نهاية الاستعارة قبل تاريخ البداية');
-  }
-  let order;
-  try {
-    // the unique partial index blocks a 2nd PENDING order by the same user on the same product
-    ({ rows: [order] } = await pool.query(
-      `INSERT INTO orders (product_id,requester_id,order_type,offered_product_id,borrow_start,borrow_end,note)
-       VALUES ($1,$2,$3,$4,$5,$6,$7) RETURNING *`,
-      [p.id, req.user.id, d.orderType, offered, start, end, d.note ?? null]));
-  } catch (e) {
-    if (e.code === '23505') throw new HttpError(409, 'لديك طلب معلّق لهذا الغرض بالفعل');
-    throw e;
-  }
+  const { p, order } = await tx(async db => {
+    const { rows: [p] } = await db.query('SELECT * FROM products WHERE id=$1 AND deleted_at IS NULL FOR UPDATE', [d.productId]);
+    if (!p) throw new HttpError(404, 'الغرض غير موجود');
+    if (p.owner_id === req.user.id) throw new HttpError(400, 'لا يمكنك طلب غرضك الخاص');
+    if (p.status !== 'AVAILABLE') throw new HttpError(409, 'الغرض غير متاح حالياً');
+    if (p.offer_type !== d.orderType) throw new HttpError(400, 'نوع الطلب لا يطابق العرض');
+    const { rows: [order] } = await db.query(
+      `INSERT INTO orders(product_id,requester_id,order_type,exchange_offer_text,borrow_start,borrow_end,note)
+       VALUES ($1,$2,$3,$4,$5,$6,$7) ON CONFLICT (product_id, requester_id)
+       WHERE status='PENDING' DO NOTHING RETURNING *`,
+      [p.id, req.user.id, d.orderType, d.exchangeOfferText ?? null, d.borrowStart ?? null, d.borrowEnd ?? null, d.note ?? null]);
+    if (!order) throw new HttpError(409, 'لديك طلب معلّق لهذا الغرض بالفعل');
+    return { p, order };
+  });
   await logActivity(req.user.id, 'ORDER_CREATED', 'order', order.id, { productId: p.id, type: d.orderType });
   await notifyAndEmail(p.owner_id, 'NEW_ORDER', 'طلب جديد على إعلانك في UniMarket',
     `لديك طلب جديد (${typeLabel[d.orderType]}) على «${p.title}» عبر منصة UniMarket`, order.id);
@@ -77,9 +65,14 @@ r.patch('/:id(\\d+)/status', wrap(async (req, res) => {
   const me = req.user.id;
 
   const result = await tx(async (db) => {
+    // Lock the product first for every transition, including competing approvals.
+    const { rows: [p] } = await db.query(
+      'SELECT * FROM products WHERE id=(SELECT product_id FROM orders WHERE id=$1) FOR UPDATE', [req.params.id]);
+    if (!p || p.deleted_at) throw new HttpError(404, 'الإعلان غير موجود');
     const { rows: [o] } = await db.query('SELECT * FROM orders WHERE id=$1 FOR UPDATE', [req.params.id]);
     if (!o) throw new HttpError(404, 'الطلب غير موجود');
-    const { rows: [p] } = await db.query('SELECT * FROM products WHERE id=$1 FOR UPDATE', [o.product_id]);
+    if (o.order_type !== p.offer_type || o.order_type === 'SALE') throw new HttpError(409, 'هذا الطلب غير متوافق مع الإعلان');
+    let rejected = [];
     const owner = p.owner_id === me, requester = o.requester_id === me;
     if (!owner && !requester) throw new HttpError(403, 'ليس لديك صلاحية على هذا الطلب');
     const need = (ok, msg) => { if (!ok) throw new HttpError(403, msg); };
@@ -91,7 +84,7 @@ r.patch('/:id(\\d+)/status', wrap(async (req, res) => {
         need(owner && cur === 'PENDING', 'فقط صاحب الغرض يقبل طلباً معلّقاً');
         if (p.status !== 'AVAILABLE') throw new HttpError(409, 'الغرض لم يعد متاحاً');
         await db.query("UPDATE products SET status='RESERVED', updated_at=now() WHERE id=$1", [p.id]);
-        await db.query("UPDATE orders SET status='REJECTED', updated_at=now() WHERE product_id=$1 AND id<>$2 AND status='PENDING'", [p.id, o.id]);
+        rejected = (await db.query("UPDATE orders SET status='REJECTED', updated_at=now() WHERE product_id=$1 AND id<>$2 AND status='PENDING' RETURNING id, requester_id", [p.id, o.id])).rows;
         break;
       case 'REJECTED':
         need(owner && cur === 'PENDING', 'فقط صاحب الغرض يرفض طلباً معلّقاً');
@@ -104,8 +97,7 @@ r.patch('/:id(\\d+)/status', wrap(async (req, res) => {
       case 'COMPLETED':
         need(owner && cur === 'ACCEPTED', 'التسليم يؤكده صاحب الغرض بعد قبول الطلب');
         set.completed_at = new Date();
-        await db.query('UPDATE products SET status=$1, updated_at=now() WHERE id=$2', [o.order_type === 'BORROW' ? 'BORROWED' : 'SOLD', p.id]);
-        if (o.offered_product_id) await db.query("UPDATE products SET status='SOLD', updated_at=now() WHERE id=$1", [o.offered_product_id]);
+        await db.query('UPDATE products SET status=$1, updated_at=now() WHERE id=$2', [o.order_type === 'BORROW' ? 'BORROWED' : 'EXCHANGED', p.id]);
         break;
       case 'RETURNED':
         need(owner && cur === 'COMPLETED' && o.order_type === 'BORROW', 'الإرجاع للاستعارة المسلّمة فقط');
@@ -116,10 +108,11 @@ r.patch('/:id(\\d+)/status', wrap(async (req, res) => {
     const cols = Object.keys(set);
     const extra = cols.map((c, i) => `, ${c}=$${i + 3}`).join('');
     const { rows: [upd] } = await db.query(`UPDATE orders SET status=$1, updated_at=now()${extra} WHERE id=$2 RETURNING *`, [status, o.id, ...cols.map((c) => set[c])]);
-    return { order: upd, notifyUser: owner ? o.requester_id : p.owner_id, title: p.title };
+    return { rejected, order: upd, notifyUser: owner ? o.requester_id : p.owner_id, title: p.title };
   });
 
   await logActivity(me, `ORDER_${status}`, 'order', result.order.id);
+  await Promise.all(result.rejected.map(r => notify(r.requester_id, 'ORDER_REJECTED', 'تم قبول طلب آخر على ' + result.title, r.id)));
   await notify(result.notifyUser, `ORDER_${status}`, `تم تحديث حالة الطلب على «${result.title}» إلى: ${statusLabel[status]}`, result.order.id);
   res.json(camel(result.order));
 }));

@@ -1,9 +1,11 @@
+
 import express from 'express';
 import cors from 'cors';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { attachUser, required } from './middleware/auth.js';
 import { errorHandler } from './utils.js';
+import support from './routes/support.js';
 import auth, { meRouter } from './routes/auth.js';
 import ref from './routes/ref.js';
 import products from './routes/products.js';
@@ -16,7 +18,6 @@ export function createApp({ ready = true } = {}) {
   const origins = process.env.CORS_ORIGINS?.split(',').map((s) => s.trim());
   app.use(cors({ origin: origins?.includes('*') || !origins ? true : origins }));
   app.use(express.json({ limit: '1mb' }));
-  app.use(attachUser);
 
   const frontend = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '../../frontend');
   app.use(express.static(frontend));
@@ -24,6 +25,8 @@ export function createApp({ ready = true } = {}) {
   if (!ready) {
     app.use('/api', (_q, res) => res.status(503).json({ message: 'API configuration incomplete' }));
   }
+  app.use('/api', attachUser);
+  app.use('/api/support', support);
   app.use('/api/auth', auth);
   app.use('/api/me', meRouter);
   app.use('/api/ref', ref);

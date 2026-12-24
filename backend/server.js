@@ -1,3 +1,4 @@
+
 import './config/env.js';
 import bcrypt from 'bcryptjs';
 import { createApp } from './src/app.js';
@@ -20,9 +21,19 @@ if (process.env.JWT_SECRET && process.env.JWT_SECRET.length < 32) {
 if (missing.length) {
   console.warn('API unavailable. Configure backend/.env:', missing.join(', '));
 } else {
-  await pool.query('SELECT 1');
-  await connectMongo();
-  await seedAdmin();
+  try {
+    await pool.query('SELECT student_number FROM users LIMIT 0');
+    await pool.query('SELECT doctor_name, material_format, loan_period, exchange_want, pickup_place FROM products LIMIT 0');
+    await pool.query('SELECT exchange_offer_text FROM orders LIMIT 0');
+  } catch (err) {
+    if (!['42703', '42P01'].includes(err.code)) throw err;
+    missing.push('database schema');
+    console.warn('API unavailable. See docs/database/README.md for schema installation or migration 001.');
+  }
+  if (!missing.length) {
+    await connectMongo();
+    await seedAdmin();
+  }
 }
 
 const port = Number(process.env.PORT || 4000);
