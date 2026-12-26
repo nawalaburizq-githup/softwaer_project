@@ -8,7 +8,8 @@ process.env.EMAIL_PASS = 'mock';
 process.env.MONGODB_URI = 'mongodb://localhost';
 const { transporter } = await import('../config/email.js');
 const { connectMongo, pool } = await import('../src/db.js');
-const { notifyAndEmail } = await import('../src/services/notify.js');
+const { buildContainer } = await import('../src/container/buildContainer.js');
+const { notifyAndEmail } = buildContainer({ db: pool, env: process.env }).resolve('notificationService');
 const { createApp } = await import('../src/app.js');
 
 test('order notifications respect email preferences and tolerate SMTP failure', async t => {

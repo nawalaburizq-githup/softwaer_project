@@ -3,10 +3,8 @@ import { required, requireRole } from '../middleware/auth.js';
 import { validate } from '../middleware/validate.js';
 import { productSchema, searchSchema, hiddenSchema } from '../validators/product.schemas.js';
 import { wrap, camel } from '../utils.js';
-import { logActivity } from '../services/activity.js';
-import { notify } from '../services/notify.js';
 
-export function createProductRoutes(products) {
+export function createProductRoutes(products, logActivity, { notify }) {
   const r = Router();
   r.get('/', validate(searchSchema, 'query'), wrap(async (req, res) => {
     const filters = req.query;

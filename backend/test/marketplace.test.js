@@ -28,7 +28,16 @@ test('marketplace API with isolated PostgreSQL and stubbed notifications', async
   const messages = [];
   const support = {
     createIndex() {},
-    insertOne(doc) { messages.push(doc); return { insertedId: '000000000000000000000001' }; },
+    insertOne(doc) {
+      const insertedId = String(messages.length + 1).padStart(24, '0');
+      messages.push({ ...doc, _id: insertedId });
+      return { insertedId };
+    },
+    updateOne(filter, update) {
+      const row = messages.find(m => Object.entries(filter).every(([k,v]) => String(m[k]) === String(v)));
+      if (row) Object.assign(row, update.$set);
+      return { matchedCount: row ? 1 : 0 };
+    },
     find(filter) {
       const rows = messages.filter(m => Object.keys(filter).every(k => m[k] === filter[k]));
       return { sort() { return this; }, skip() { return this; }, limit() { return this; }, toArray() { return rows; } };
@@ -98,6 +107,23 @@ test('marketplace API with isolated PostgreSQL and stubbed notifications', async
     const found = await request('GET','/products?q=Sam&sort='+sort);
     assert.equal(found.content[0].pickupPlace,'Library');
   }
+  await request('PUT','/favorites/'+id,reader,undefined,204);
+  await request('PUT','/favorites/'+id,reader,undefined,204);
+  assert.equal((await request('GET','/favorites',reader)).length,1);
+  assert.equal((await request('GET','/favorites',other)).length,0);
+  await request('DELETE','/favorites/'+id,reader,undefined,204);
+  assert.equal((await request('GET','/favorites',reader)).length,0);
+  const prefs = { categoryIds:[book.categoryId,book.categoryId], emailNotifications:false, preferredCity:'Gaza' };
+  await request('PUT','/preferences',reader,prefs);
+  await request('PUT','/preferences',reader,{categoryIds:[999999]},409);
+  const saved = await request('GET','/preferences',reader);
+  assert.deepEqual(saved.categoryIds,[book.categoryId]);
+  assert.equal(saved.emailNotifications,false);
+  assert.equal(saved.preferredCity,'Gaza');
+  await request('GET','/notifications?size=-1',reader,undefined,400);
+  await request('POST','/notifications/invalid/read',reader,undefined,400);
+  await request('PATCH','/admin/users/4',admin,{active:false},400);
+  assert.equal((await request('GET','/admin/users',admin)).length,4);
   const borrow = { productId:id,orderType:'BORROW' };
   await request('POST','/orders',owner,borrow,400);
   const first = await request('POST','/orders',reader,borrow,201);
@@ -108,10 +134,28 @@ test('marketplace API with isolated PostgreSQL and stubbed notifications', async
   await change(first,'ACCEPTED',reader,403);
   await change(first,'ACCEPTED');
   assert.equal((await request('GET','/orders/mine',other))[0].status,'REJECTED');
+  assert.equal((await request('GET','/orders/incoming',owner)).length,2);
+  const reportData = { productId:id, reason:'FAKE' };
+  const report = await request('POST','/reports',reader,reportData,201);
+  await request('POST','/reports',reader,reportData,409);
+  await request('GET','/moderation/reports',reader,undefined,403);
+  const review = () => request('GET','/moderation/reports?status=pending',admin);
+  const decision = { status:'ACTION_TAKEN', hideProduct:true };
+  await request('PATCH','/moderation/reports/'+report.id,admin,decision,409);
+  assert.equal((await review())[0].status,'PENDING');
   await change(first,'COMPLETED');
   await request('DELETE','/products/'+id,owner,undefined,409);
   await change(first,'RETURNED');
   assert.equal((await request('GET','/products/'+id)).status,'AVAILABLE');
+  const cancelled = await request('POST','/orders',reader,borrow,201);
+  await change(cancelled,'ACCEPTED');
+  await change(cancelled,'CANCELLED',reader);
+  const declined = await request('POST','/orders',reader,borrow,201);
+  await change(declined,'REJECTED');
+  await request('PATCH','/moderation/reports/'+report.id,admin,decision);
+  assert.equal((await review()).length,0);
+  await request('GET','/products/'+id,null,undefined,404);
+  await request('PUT','/favorites/'+id,reader,undefined,404);
   const slide = { categoryId:cats.find(c=>c.name==='Slides').id, title:'Science', doctorName:'Maya',
     materialFormat:'DIGITAL', offerType:'EXCHANGE', exchangeWant:'Biology' };
   await request('POST','/products',owner,{...slide,condition:'GOOD'},400);
@@ -141,6 +185,11 @@ test('marketplace API with isolated PostgreSQL and stubbed notifications', async
   await request('PATCH','/admin/users/3',admin,{role:'MODERATOR'});
   assert.equal((await request('GET','/support/inbox',other)).length,0);
   assert.equal((await request('GET','/support/inbox',admin)).length,1);
+  const resolve = '/support/000000000000000000000001/resolve';
+  await request('PATCH',resolve,other,{reply:'Denied'},404);
+  await request('PATCH',resolve,admin,{reply:'Fixed'},204);
+  await request('PATCH',resolve,admin,{},404);
+  assert.equal((await request('GET','/support/mine',reader))[0].reply,'Fixed');
   await request('PATCH','/admin/users/2',admin,{active:false});
   await request('GET','/me',reader,undefined,403);
 });

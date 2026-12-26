@@ -7,13 +7,13 @@ import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { createAuthenticate, required } from './middleware/auth.js';
 import { errorHandler } from './utils.js';
-import support from './routes/support.js';
+import { createSupportRoutes } from './routes/support.js';
 import { createAuthRoutes } from './routes/auth.js';
-import ref from './routes/ref.js';
+import { createReferenceRoutes } from './routes/ref.js';
 import { createProductRoutes } from './routes/products.js';
-import orders from './routes/orders.js';
-import { favorites, reports, notifications, preferences, external } from './routes/misc.js';
-import { admin, moderation } from './routes/admin.js';
+import { createOrderRoutes } from './routes/orders.js';
+import { createAccountRoutes } from './routes/misc.js';
+import { createAdminRoutes } from './routes/admin.js';
 
 export function createApp({ ready = true, container = buildContainer({ env: process.env, db: pool, transaction: tx }) } = {}) {
   const app = express();
@@ -30,7 +30,14 @@ export function createApp({ ready = true, container = buildContainer({ env: proc
     return app;
   }
   const { auth, me } = createAuthRoutes(container.resolve('authService'));
-  const products = createProductRoutes(container.resolve('productService'));
+  const notices = container.resolve('notificationService');
+  const products = createProductRoutes(container.resolve('productService'), container.resolve('logActivity'), notices);
+  const ref = createReferenceRoutes(container.resolve('referenceService'));
+  const support = createSupportRoutes(container.resolve('supportService'));
+  const orders = createOrderRoutes(container.resolve('orderService'));
+  const { admin, moderation, reports } = createAdminRoutes(container.resolve('adminService'), container.resolve('reportService'));
+  const { favorites, notifications, preferences, external } = createAccountRoutes(
+    container.resolve('accountService'), notices, container.resolve('lookupIsbn'));
   app.use('/api', createAuthenticate(container.resolve('tokenService'), container.resolve('userRepository')));
   app.use('/api/support', support);
   app.use('/api/auth', auth);
