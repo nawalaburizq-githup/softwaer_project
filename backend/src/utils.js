@@ -1,3 +1,4 @@
+import { AppError } from './errors/AppError.js';
 
 import { ZodError } from 'zod';
 
@@ -24,7 +25,7 @@ export function camel(o) {
 }
 
 export function errorHandler(err, req, res, _next) {
-  if (err instanceof HttpError) return res.status(err.status).json({ message: err.message, details: err.details });
+  if (err instanceof AppError || err instanceof HttpError) return res.status(err.status).json({ message: err.message, details: err.details });
   if (err instanceof ZodError) return res.status(400).json({ message: 'بيانات غير صالحة' });
   if (err.code === '23505') return res.status(409).json({ message: 'البيانات مكررة' });
   if (err.code === '23514' || err.code === '23503') return res.status(409).json({ message: 'البيانات تتعارض مع قيود النظام' });

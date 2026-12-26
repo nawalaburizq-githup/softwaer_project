@@ -1,6 +1,6 @@
 import { HttpError } from '../utils.js';
 
-// Same filters for the page query and the count query ($1..$6)
+// Same filters for the page query and the count query ($1..$7)
 const FILTER = `
   p.deleted_at IS NULL AND p.status = 'AVAILABLE' AND p.offer_type IN ('BORROW','EXCHANGE')
   AND ($2::bigint IS NULL OR p.category_id = $2::bigint)
@@ -8,6 +8,7 @@ const FILTER = `
   AND ($4::bigint IS NULL OR p.major_id = $4::bigint)
   AND ($5::bigint IS NULL OR p.university_id = $5::bigint)
   AND ($6::text IS NULL OR p.material_format = $6::text)
+  AND ($7::text IS NULL OR p.doctor_name ILIKE $7::text)
   AND ($1::text IS NULL
        OR p.title ILIKE '%' || $1::text || '%'
        OR p.course_name ILIKE '%' || $1::text || '%'
@@ -25,8 +26,8 @@ const SCORE = `(
     + (CASE WHEN p.title ILIKE '%' || $1::text || '%' THEN 2 ELSE 0 END)
     + similarity(COALESCE(p.course_name,''), $1::text)
   END
-  + (CASE WHEN $7::bigint IS NOT NULL AND p.major_id = $7::bigint THEN 1.5 ELSE 0 END)
-  + (CASE WHEN $8::bigint IS NOT NULL AND p.university_id = $8::bigint THEN 1 ELSE 0 END))`;
+  + (CASE WHEN $8::bigint IS NOT NULL AND p.major_id = $8::bigint THEN 1.5 ELSE 0 END)
+  + (CASE WHEN $9::bigint IS NOT NULL AND p.university_id = $9::bigint THEN 1 ELSE 0 END))`;
 
 
 // SQL identifiers come only from this fixed mapping.
@@ -43,6 +44,33 @@ const values = data => Object.values(fields).map(key => data[key] ?? null);
 
 export class ProductRepository {
   constructor(db) { this.db = db; }
+
+  async listMine(ownerId) {
+    const { rows } = await this.db.query('SELECT * FROM products WHERE owner_id=$1 AND deleted_at IS NULL ORDER BY created_at DESC', [ownerId]);
+    return rows;
+  }
+
+  async findById(id) {
+    const { rows } = await this.db.query(
+      'SELECT p.*, u.full_name AS owner_name FROM products p JOIN users u ON u.id=p.owner_id WHERE p.id=$1 AND p.deleted_at IS NULL', [id]);
+    return rows[0];
+  }
+
+  incrementViews(id) {
+    return this.db.query('UPDATE products SET view_count = view_count + 1 WHERE id=$1', [id]);
+  }
+
+  async subscribers(categoryId, ownerId) {
+    const { rows } = await this.db.query('SELECT user_id FROM user_notification_categories WHERE category_id=$1 AND user_id<>$2', [categoryId, ownerId]);
+    return rows;
+  }
+
+  async setHidden(id, hidden) {
+    const { rows } = await this.db.query(
+      "UPDATE products SET status=$2, updated_at=now() WHERE id=$1 AND deleted_at IS NULL AND status IN ('AVAILABLE','HIDDEN') RETURNING *",
+      [id, hidden ? 'HIDDEN' : 'AVAILABLE']);
+    return rows[0];
+  }
 
   async category(id) {
     const { rows } = await this.db.query('SELECT name FROM categories WHERE id=$1', [id]);
@@ -62,19 +90,16 @@ export class ProductRepository {
     if (!p) throw new HttpError(404, 'الإعلان غير موجود');
     if (p.owner_id !== user.id && user.role === 'STUDENT') throw new HttpError(403, 'لا تملك هذا الإعلان');
     if (p.status !== 'AVAILABLE') throw new HttpError(409, 'لا يمكن تغيير إعلان غير متاح');
-    const pending = await this.db.query("SELECT 1 FROM orders WHERE product_id=$1 AND status IN ('PENDING','ACCEPTED') LIMIT 1", [id]);
-    if (pending.rows.length) throw new HttpError(409, 'أنهِ الطلبات الجارية أولاً');
   }
 
   async remove(id) {
     await this.db.query("UPDATE products SET deleted_at=now(),status='HIDDEN' WHERE id=$1", [id]);
   }
 
-  async search({ q, categoryId, offerType, majorId, universityId, materialFormat, sort, page, size }, userId) {
-    const filters = [q || null, categoryId ?? null, offerType ?? null, majorId ?? null, universityId ?? null, materialFormat ?? null];
-    const prefs = userId ? (await this.db.query('SELECT preferred_major_id, preferred_university_id FROM user_preferences WHERE user_id=$1',[userId])).rows[0] : null;
+  async search({ doctor, q, categoryId, offerType, majorId, universityId, materialFormat, sort, page, size }, prefs) {
+    const filters = [q || null, categoryId ?? null, offerType ?? null, majorId ?? null, universityId ?? null, materialFormat ?? null, doctor ? '%' + doctor + '%' : null];
     const rank = sort === 'new' ? '' : SCORE + ' DESC, ';
-    const args = sort === 'new' ? filters : [...filters, prefs?.preferred_major_id ?? null, prefs?.preferred_university_id ?? null];
+    const args = sort === 'new' ? filters : [...filters, prefs?.preferredMajorId ?? null, prefs?.preferredUniversityId ?? null];
     const { rows } = await this.db.query(
       `SELECT p.* FROM products p WHERE ${FILTER} ORDER BY ${rank}p.created_at DESC,p.id DESC LIMIT $${args.length+1} OFFSET $${args.length+2}`,
       [...args, size, page * size]);

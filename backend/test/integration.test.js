@@ -1,3 +1,4 @@
+process.env.JWT_SECRET = 'test-only'.repeat(5);
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { MongoClient } from 'mongodb';

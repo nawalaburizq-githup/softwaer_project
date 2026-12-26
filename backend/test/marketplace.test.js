@@ -81,6 +81,17 @@ test('marketplace API with isolated PostgreSQL and stubbed notifications', async
   await request('POST','/products',owner,{...book,offerType:'SALE'},400);
   await request('POST','/products',owner,{...book,price:5},400);
   const { id } = await request('POST','/products',owner,book,201);
+  const visibility = '/products/'+id+'/visibility';
+  await request('PATCH',visibility,reader,{hidden:true},403);
+  await request('PATCH',visibility,admin,{hidden:true});
+  await request('GET','/products/'+id,null,undefined,404);
+  await request('PATCH',visibility,admin,{hidden:false});
+  assert.equal((await request('GET','/products?doctor=Sam',owner)).totalElements,1);
+  assert.equal((await request('GET','/products?doctor=Different&sort=new')).totalElements,0);
+  const profile = await request('GET','/me',owner);
+  assert.equal(profile.studentNumber,'000001');
+  assert.equal(profile.passwordHash,undefined);
+  await request('GET','/me','bad-token',undefined,401);
   await request('PUT','/products/'+id,other,book,403);
   await request('PUT','/products/'+id,owner,{...book,pickupPlace:'Library'});
   for (const sort of ['rel','new']) {

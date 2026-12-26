@@ -1,19 +1,21 @@
+import { pool, tx } from './db.js';
+import { buildContainer } from './container/buildContainer.js';
 
 import express from 'express';
 import cors from 'cors';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { attachUser, required } from './middleware/auth.js';
+import { createAuthenticate, required } from './middleware/auth.js';
 import { errorHandler } from './utils.js';
 import support from './routes/support.js';
-import auth, { meRouter } from './routes/auth.js';
+import { createAuthRoutes } from './routes/auth.js';
 import ref from './routes/ref.js';
-import products from './routes/products.js';
+import { createProductRoutes } from './routes/products.js';
 import orders from './routes/orders.js';
 import { favorites, reports, notifications, preferences, external } from './routes/misc.js';
 import { admin, moderation } from './routes/admin.js';
 
-export function createApp({ ready = true } = {}) {
+export function createApp({ ready = true, container = buildContainer({ env: process.env, db: pool, transaction: tx }) } = {}) {
   const app = express();
   const origins = process.env.CORS_ORIGINS?.split(',').map((s) => s.trim());
   app.use(cors({ origin: origins?.includes('*') || !origins ? true : origins }));
@@ -24,11 +26,15 @@ export function createApp({ ready = true } = {}) {
   app.get('/api/health', (_q, res) => res.status(ready ? 200 : 503).json({ ok: ready }));
   if (!ready) {
     app.use('/api', (_q, res) => res.status(503).json({ message: 'API configuration incomplete' }));
+    app.use(errorHandler);
+    return app;
   }
-  app.use('/api', attachUser);
+  const { auth, me } = createAuthRoutes(container.resolve('authService'));
+  const products = createProductRoutes(container.resolve('productService'));
+  app.use('/api', createAuthenticate(container.resolve('tokenService'), container.resolve('userRepository')));
   app.use('/api/support', support);
   app.use('/api/auth', auth);
-  app.use('/api/me', meRouter);
+  app.use('/api/me', me);
   app.use('/api/ref', ref);
   app.use('/api/products', products);
   app.use('/api/orders', orders);

@@ -9,7 +9,8 @@
 | الحساب الحالي | `GET /me` |
 | التصنيفات والتخصصات والجامعات | `GET /ref/categories`، `GET /ref/majors`، `GET /ref/universities` |
 | المساقات مع رابط الخطة | `GET /ref/courses` مع مرشّحين اختياريين `universityId` و`majorId` |
-| البحث | `GET /products?q=math&page=0&size=12` |
+| البحث | `GET /products?q=math&page=0&size=12`، ويمكن إضافة `doctor` للبحث بجزء من اسم المدرّس |
+| إخفاء إعلان أو استعادته | `PATCH /products/:id/visibility` للمشرف والمدير مع `{"hidden":true}` للإخفاء أو `{"hidden":false}` للاستعادة. يشمل الإعلانات المتاحة والمخفية فقط ويستثني المحذوفة |
 | عرض المنتجات وإدارتها | `GET /products/mine`، `POST /products`، `GET PUT DELETE /products/:id` |
 | الطلبات | `POST /orders`، `GET /orders/mine`، `GET /orders/incoming`، `PATCH /orders/:id/status` |
 | المفضلة | `GET /favorites`، `PUT DELETE /favorites/:productId` |
@@ -24,6 +25,8 @@
 ## حسابات المستخدمين
 
 أرسل عند التسجيل `fullName` و`studentNumber` كنص من 6 إلى 10 أرقام و`email` و`password` من 8 أحرف على الأقل. يمكن إضافة `phone` و`majorId` و`universityId`. عند الدخول يرسل الطالب `studentNumber` و`password`، ويرسل المشرف والمدير `email` و`password`. يبقى البريد متاحًا للحسابات القديمة بلا رقم جامعي. الرد يحتوي على `token` و`user`. لا تحفظ كلمات المرور في المتصفح.
+
+يعتمد تسجيل الدخول والإعلانات على حاوية ندى من التحديث `68f4b42`. يربط `backend/src/container/buildContainer.js` الخدمات بمستودعات البيانات، ويمكن استبدالها أثناء الاختبار عبر `overrides`. يفحص الخادم حالة الحساب وصلاحيته من القاعدة مع كل طلب مصادق عليه. يستخدم تعديل الإعلان وحذفه اتصالًا واحدًا لقفل الإعلان وفحص الطلبات والكتابة داخل معاملة واحدة.
 
 ## الإعلان والطلب
 
