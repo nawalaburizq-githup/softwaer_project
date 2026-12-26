@@ -1,9 +1,14 @@
+
 import { ObjectId } from 'mongodb';
 import { mongoDb, pool } from '../db.js';
 import { sendEmail } from '../../config/email.js';
 
 export async function notify(userId, type, message, refId = null) {
-  await mongoDb().collection('notifications').insertOne({ userId, type, message, refId, read: false, createdAt: new Date() });
+  try {
+    await mongoDb().collection('notifications').insertOne({ userId, type, message, refId, read: false, createdAt: new Date() });
+  } catch (err) {
+    console.warn("Notification storage failed", err.name);
+  }
 }
 
 /** In-app notification + e-mail unless the user turned e-mail notifications off. */

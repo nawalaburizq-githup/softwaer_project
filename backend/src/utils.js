@@ -1,3 +1,4 @@
+
 import { ZodError } from 'zod';
 
 export class HttpError extends Error {
@@ -27,6 +28,10 @@ export function errorHandler(err, req, res, _next) {
   if (err instanceof ZodError) return res.status(400).json({ message: 'بيانات غير صالحة' });
   if (err.code === '23505') return res.status(409).json({ message: 'البيانات مكررة' });
   if (err.code === '23514' || err.code === '23503') return res.status(409).json({ message: 'البيانات تتعارض مع قيود النظام' });
-  console.error(err);
+  if (err.code === 'LIMIT_FILE_SIZE' || err.type === 'entity.too.large') return res.status(413).json({ message: 'حجم البيانات كبير جداً' });
+  if (err.name === 'MulterError' || err.type === 'entity.parse.failed' || ['22003','22001','22P02','22008'].includes(err.code)) {
+    return res.status(400).json({ message: 'صيغة البيانات غير صالحة' });
+  }
+  console.error('Request failed', req.method, err.code ?? err.name);
   res.status(500).json({ message: 'حدث خطأ غير متوقع' });
 }

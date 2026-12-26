@@ -1,3 +1,4 @@
+
 import { Router } from 'express';
 import { z } from 'zod';
 import { pool, tx } from '../db.js';
@@ -14,12 +15,12 @@ favorites.use(required);
 favorites.get('/', wrap(async (req, res) => {
   const { rows } = await pool.query(
     `SELECT p.* FROM favorites f JOIN products p ON p.id = f.product_id
-     WHERE f.user_id=$1 AND p.deleted_at IS NULL ORDER BY f.created_at DESC`, [req.user.id]);
+     WHERE f.user_id=$1 AND p.deleted_at IS NULL AND p.status <> 'HIDDEN' AND p.offer_type <> 'SALE' ORDER BY f.created_at DESC`, [req.user.id]);
   res.json(camel(rows));
 }));
 
 favorites.put('/:productId(\\d+)', wrap(async (req, res) => {
-  const { rowCount } = await pool.query('SELECT 1 FROM products WHERE id=$1 AND deleted_at IS NULL', [req.params.productId]);
+  const { rowCount } = await pool.query("SELECT 1 FROM products WHERE id=$1 AND deleted_at IS NULL AND status <> 'HIDDEN' AND offer_type <> 'SALE'", [req.params.productId]);
   if (!rowCount) throw new HttpError(404, 'الغرض غير موجود');
   await pool.query('INSERT INTO favorites (user_id, product_id) VALUES ($1,$2) ON CONFLICT DO NOTHING', [req.user.id, req.params.productId]);
   res.status(204).end();
