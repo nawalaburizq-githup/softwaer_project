@@ -12,7 +12,10 @@ export class ProductService {
     this.transaction = transaction;
   }
 
-  async search(filters, userId) {
+  async search(filters, user) {
+    if (filters.availability === 'staff' && !['ADMIN', 'MODERATOR'].includes(user?.role))
+      throw new HttpError(403, 'ليست لديك صلاحية');
+    const userId = user?.id;
     const prefs = userId && filters.sort !== 'new' ? await this.preferences.findByUserId(userId) : null;
     return this.products.search(filters, prefs);
   }

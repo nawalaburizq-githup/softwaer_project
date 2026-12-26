@@ -9,7 +9,7 @@ export function createProductRoutes(products, logActivity, { notify }) {
   r.get('/', validate(searchSchema, 'query'), wrap(async (req, res) => {
     const filters = req.query;
     const { page, size } = filters;
-    const { rows, total } = await products.search(filters, req.user?.id);
+    const { rows, total } = await products.search(filters, req.user);
     res.json({ content: camel(rows), page, size, totalElements: total, totalPages: Math.ceil(total / size) });
   }));
 

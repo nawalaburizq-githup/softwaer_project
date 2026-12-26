@@ -36,7 +36,7 @@
 {"categoryId":1,"title":"هياكل البيانات","doctorName":"أحمد","condition":"GOOD","offerType":"BORROW","loanPeriod":"WEEK","pickupPlace":"المكتبة"}
 ```
 
-للسلايدات أرسل `materialFormat` بدل الحالة، وللتبادل أرسل `exchangeWant` بدل المدة. لا ترسل سعرًا. البحث يقبل `q` و`categoryId` و`offerType` و`majorId` و`universityId` و`materialFormat`. اختر `sort=rel` للمطابقة أو `sort=new` للأحدث. يبدأ `page` من صفر والحد الأعلى لـ `size` هو 50. النتائج في `content` مع `totalElements` و`totalPages`.
+للسلايدات أرسل `materialFormat` بدل الحالة، وللتبادل أرسل `exchangeWant` بدل المدة. لا ترسل سعرًا. يقتصر البحث افتراضيًا على المتاح. يعرض `availability=all` الإعلانات غير المخفية بمختلف حالاتها. يقتصر `availability=staff` على المشرف والمدير ويشمل المخفي. البحث يقبل `q` و`categoryId` و`offerType` و`majorId` و`universityId` و`materialFormat`. اختر `sort=rel` للمطابقة أو `sort=new` للأحدث. يبدأ `page` من صفر والحد الأعلى لـ `size` هو 50. النتائج في `content` مع `totalElements` و`totalPages`.
 
 - الاستعارة ترسل `productId` و`orderType=BORROW` مع تاريخي `borrowStart` و`borrowEnd` اختياريًا بالصيغة YYYY-MM-DD.
 - التبادل يرسل `productId` و`orderType=EXCHANGE` و`exchangeOfferText` لوصف المقابل. يمكن إضافة `note` للحالتين.

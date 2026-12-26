@@ -1,5 +1,5 @@
-const LIST_SQL = `SELECT o.*, p.title AS product_title, p.loan_period, p.exchange_want, p.pickup_place, p.owner_id, u.full_name AS requester_name
-  FROM orders o JOIN products p ON p.id = o.product_id JOIN users u ON u.id = o.requester_id`;
+const LIST_SQL = `SELECT o.*, p.title AS product_title, p.loan_period, p.exchange_want, p.pickup_place, p.owner_id, owner_user.full_name AS owner_name, u.full_name AS requester_name
+  FROM orders o JOIN products p ON p.id = o.product_id JOIN users u ON u.id = o.requester_id JOIN users owner_user ON owner_user.id=p.owner_id`;
 
 export class OrderRepository {
   #db;

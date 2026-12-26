@@ -2,7 +2,7 @@ import { HttpError } from '../utils.js';
 
 // Same filters for the page query and the count query ($1..$7)
 const FILTER = `
-  p.deleted_at IS NULL AND p.status = 'AVAILABLE' AND p.offer_type IN ('BORROW','EXCHANGE')
+  p.deleted_at IS NULL AND p.offer_type IN ('BORROW','EXCHANGE')
   AND ($2::bigint IS NULL OR p.category_id = $2::bigint)
   AND ($3::text IS NULL OR p.offer_type = $3::text)
   AND ($4::bigint IS NULL OR p.major_id = $4::bigint)
@@ -10,6 +10,7 @@ const FILTER = `
   AND ($6::text IS NULL OR p.material_format = $6::text)
   AND ($7::text IS NULL OR p.doctor_name ILIKE $7::text)
   AND ($1::text IS NULL
+       OR EXISTS (SELECT 1 FROM majors m WHERE m.id=p.major_id AND m.name ILIKE '%' || $1::text || '%')
        OR p.title ILIKE '%' || $1::text || '%'
        OR p.course_name ILIKE '%' || $1::text || '%'
        OR p.doctor_name ILIKE '%' || $1::text || '%'
@@ -96,14 +97,16 @@ export class ProductRepository {
     await this.db.query("UPDATE products SET deleted_at=now(),status='HIDDEN' WHERE id=$1", [id]);
   }
 
-  async search({ doctor, q, categoryId, offerType, majorId, universityId, materialFormat, sort, page, size }, prefs) {
+  async search({ availability, doctor, q, categoryId, offerType, majorId, universityId, materialFormat, sort, page, size }, prefs) {
+    const visibility = availability === 'staff' ? '' :
+      availability === 'all' ? " AND p.status <> 'HIDDEN'" : " AND p.status = 'AVAILABLE'";
     const filters = [q || null, categoryId ?? null, offerType ?? null, majorId ?? null, universityId ?? null, materialFormat ?? null, doctor ? '%' + doctor + '%' : null];
     const rank = sort === 'new' ? '' : SCORE + ' DESC, ';
     const args = sort === 'new' ? filters : [...filters, prefs?.preferredMajorId ?? null, prefs?.preferredUniversityId ?? null];
     const { rows } = await this.db.query(
-      `SELECT p.* FROM products p WHERE ${FILTER} ORDER BY ${rank}p.created_at DESC,p.id DESC LIMIT $${args.length+1} OFFSET $${args.length+2}`,
+      `SELECT p.*, u.full_name AS owner_name FROM products p JOIN users u ON u.id=p.owner_id WHERE ${FILTER}${visibility} ORDER BY ${rank}p.created_at DESC,p.id DESC LIMIT $${args.length+1} OFFSET $${args.length+2}`,
       [...args, size, page * size]);
-    const { rows: [total] } = await this.db.query(`SELECT count(*) FROM products p WHERE ${FILTER}`, filters);
+    const { rows: [total] } = await this.db.query(`SELECT count(*) FROM products p WHERE ${FILTER}${visibility}`, filters);
     return { rows, total: Number(total.count) };
   }
 }

@@ -3,7 +3,7 @@ export class FavoriteRepository {
 
   async list(userId) {
     const { rows } = await this.db.query(
-      `SELECT p.* FROM favorites f JOIN products p ON p.id = f.product_id
+      `SELECT p.*, u.full_name AS owner_name FROM favorites f JOIN products p ON p.id = f.product_id JOIN users u ON u.id=p.owner_id
        WHERE f.user_id=$1 AND p.deleted_at IS NULL AND p.status <> 'HIDDEN' AND p.offer_type <> 'SALE' ORDER BY f.created_at DESC`, [userId]);
     return rows;
   }

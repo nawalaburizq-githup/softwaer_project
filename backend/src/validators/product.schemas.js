@@ -25,6 +25,7 @@ export const productSchema = z.object({
 
 const idFilter = z.coerce.number().int().positive().safe().optional();
 export const searchSchema = z.object({
+  availability: z.enum(['available', 'all', 'staff']).default('available'),
   doctor: z.string().trim().max(60).optional(),
   q: z.string().trim().max(200).optional(),
   categoryId: idFilter, majorId: idFilter, universityId: idFilter,
