@@ -1,4 +1,5 @@
-const CATS = Object.values(categories), OFFERS = Object.values(offers);
+const categoryLabels = () => state.refs.categories.map(c => categories[c.name]).filter(Boolean);
+const OFFERS = Object.values(offers);
 const CONDS = Object.values(conditions).slice(0,4), FORMS = Object.values(conditions).slice(4);
 const PERIODS = Object.values(periods), REASONS = Object.values(reasons);
 const ROLE = { student: 'طالب', moderator: 'مشرف', admin: 'مدير النظام' };
@@ -122,6 +123,7 @@ function card(a) {
 const views = {
   home() {
     setTitle('UniMarket');
+    if (!categoryLabels().includes(S.cat)) S.cat = '';
     const dn = state.orders.filter(r => ['done','returned'].includes(r.status)).length;
     $('#hero').innerHTML = `
       <section class="hero"><div class="inner">
@@ -131,7 +133,7 @@ const views = {
       </div></section>`;
     view.innerHTML = `
       <div class="strip"><span><b id="total">…</b> نتيجة للبحث</span><span><b>${dn}</b> طلب مكتمل بحسابك</span></div>
-      <div class="chips" id="chips">${['', ...CATS].map(t => `<button data-act="cat" data-t="${t}" class="${t === S.cat ? 'on' : ''}">${t || 'الكل'}</button>`).join('')}</div>
+      <div class="chips" id="chips">${['', ...categoryLabels()].map(t => `<button data-act="cat" data-t="${t}" class="${t === S.cat ? 'on' : ''}">${t || 'الكل'}</button>`).join('')}</div>
       <div class="filters">
         <select id="fo" aria-label="نوع العرض"><option value="">كل العروض</option>${OFFERS.map(o => `<option ${o === S.offer ? 'selected' : ''}>${o}</option>`).join('')}</select>
         <select id="fa" aria-label="التوفر"><option value="av" ${S.av === 'av' ? 'selected' : ''}>المتاح فقط</option><option value="all" ${S.av === 'all' ? 'selected' : ''}>الكل مع غير المتاح</option></select>
@@ -195,7 +197,12 @@ const views = {
     if (needLogin()) return;
     const old = id ? db.ads().find(x => x.id === Number(id) && x.ownerId === u.uid) : null;
     if (id && !old) { view.innerHTML = '<p class="empty">لا يمكنك تعديل هذا الإعلان.</p>'; return; }
-    const a = old || { offer:'استعارة', cat:'كتاب', cond:'جيد', majorId:myPrefs().preferredMajorId ?? u.majorId,
+    const available = categoryLabels();
+    if (!available.length) {
+      view.innerHTML = '<p class="empty">لا توجد تصنيفات متاحة للنشر حاليًا.</p>';
+      return;
+    }
+    const a = old || { offer:'استعارة', cat:available[0], cond:available[0] === 'كتاب' ? 'جيد' : FORMS[0], majorId:myPrefs().preferredMajorId ?? u.majorId,
       universityId:myPrefs().preferredUniversityId ?? u.universityId };
     const opt = (list, cur) => list.map(x => `<option ${x === cur ? 'selected' : ''}>${x}</option>`).join('');
     const conds = c => c === 'سلايدات' ? FORMS : CONDS;
@@ -203,7 +210,7 @@ const views = {
       <form class="form" id="f" novalidate>
         <label>عنوان الإعلان<input name="title" autocomplete="off" maxlength="200" value="${esc(a.title)}" placeholder="مثال: هياكل البيانات - الطبعة الرابعة"></label>
         <div class="two">
-          <label>التصنيف<select name="cat" id="cat">${opt(CATS, a.cat)}</select></label>
+          <label>التصنيف<select name="cat" id="cat">${opt(categoryLabels(), a.cat)}</select></label>
           <label>نوع العملية<select name="offer" id="offer">${opt(OFFERS, a.offer)}</select></label>
         </div>
         <div class="two">
@@ -346,6 +353,8 @@ const views = {
       ${staff ? '' : '<div class="chips" id="mode"><button class="on" data-up="0">دخول</button><button data-up="1">حساب جديد</button></div>'}
       <form class="form" id="f" novalidate>
         <p class="note">${c.hint}</p>
+        ${staff ? '' : '<div hidden id="academicRows"><label>الجامعة (اختياري)<select name="universityId">'+choices('universities')+'</select></label>'+
+          '<label>التخصص (اختياري)<select name="majorId">'+choices('majors')+'</select></label></div>'}
         <label id="nameRow" hidden>الاسم<input name="name" autocomplete="off" maxlength="30" placeholder="اسمك كما يظهر للطلاب"></label>
         <label id="emailRow" hidden>البريد الإلكتروني<input name="signupEmail" type="email" autocomplete="email" dir="ltr"></label>
         ${staff
@@ -360,6 +369,7 @@ const views = {
       const b = e.target.closest('button'); if (!b) return;
       up = b.dataset.up === '1';
       document.querySelectorAll('#mode button').forEach(x => x.classList.toggle('on', x === b));
+      $('#academicRows').hidden = !up;
       $('#nameRow').hidden = !up;
       $('#emailRow').hidden = !up;
       $('#f').elements.pass.autocomplete = up ? 'new-password' : 'current-password';
@@ -376,7 +386,8 @@ const views = {
         if (!d.signupEmail.trim() || d.name.trim().length < 2 || d.pass.length < 8) {
           $('#err').textContent = 'أدخل الاسم والبريد وكلمة مرور من 8 أحرف على الأقل'; return;
         }
-        Object.assign(body,{ fullName:d.name.trim(), email:d.signupEmail.trim() });
+        Object.assign(body,{ fullName:d.name.trim(), email:d.signupEmail.trim(),
+          universityId:Number(d.universityId) || null, majorId:Number(d.majorId) || null });
       }
       run(e.target, async () => {
         const result = await api(up ? '/auth/register' : '/auth/login','POST',body);
@@ -400,7 +411,7 @@ const views = {
         <label>جامعتي المفضلة<select name="uni">${choices('universities',p.preferredUniversityId)}</select></label>
         <label>المدينة<input name="city" maxlength="100" value="${esc(p.preferredCity)}"></label>
         <label class="chk"><input type="checkbox" name="email" ${p.emailNotifications ? 'checked' : ''}>إشعارات البريد الإلكتروني</label>
-        <fieldset><legend>أريد إشعارات عن</legend>${CATS.map(c => `<label class="chk"><input type="checkbox" name="notify" value="${c}" ${nt.includes(categoryId(c)) ? 'checked' : ''}>${c}</label>`).join('')}</fieldset>
+        <fieldset><legend>أريد إشعارات عن</legend>${categoryLabels().map(c => `<label class="chk"><input type="checkbox" name="notify" value="${c}" ${nt.includes(categoryId(c)) ? 'checked' : ''}>${c}</label>`).join('')}</fieldset>
         <button class="btn solid" type="submit">حفظ التفضيلات</button>
       </form>` : '<p class="empty">سجّل الدخول لضبط تخصصك وإشعاراتك.<br><a class="lnk" href="#me">تسجيل الدخول</a></p>'}`;
     if (!u) return;

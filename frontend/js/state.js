@@ -128,6 +128,9 @@ async function snapshot(name, arg) {
     if (name === 'notes') tasks.push(pages('/notifications',50).then(rows => { next.notes = rows; }));
     if (name === 'contact') tasks.push(pages('/support/mine',50).then(rows => { next.messages = rows; }));
   }
+  if (name === 'login' && !u && !['admin','moderator'].includes(arg)) {
+    for (const key of ['universities','majors']) get('/ref/'+key, rows => { next.refs[key] = rows; });
+  }
   if (['home','item','me','favs','add','settings','admin'].includes(name)) {
     for (const key of ['categories','universities','majors']) get('/ref/'+key, rows => { next.refs[key] = rows; });
   }

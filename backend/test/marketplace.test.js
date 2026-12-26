@@ -220,6 +220,10 @@ test('marketplace API with isolated PostgreSQL and stubbed notifications', async
     }
     (await wait('[data-up="1"]')).click();
     const input = (name,value) => { find('[name="'+name+'"]').value=value; };
+    assert.equal(find('[name=universityId]').options.length,4);
+    assert.equal(find('[name=majorId]').options.length,7);
+    input('universityId',String(course.universityId));
+    input('majorId',String(course.majorId));
     input('name','UI Student');
     input('uid','090909');
     input('signupEmail','ui@example.test');
@@ -233,11 +237,20 @@ test('marketplace API with isolated PostgreSQL and stubbed notifications', async
     await wait('#list .heart.on');
     w.location.hash = 'add';
     await wait('#cat');
+    assert.equal(find('[name=uni]').value,String(course.universityId));
+    assert.equal(find('[name=major]').value,String(course.majorId));
+    assert.equal(find('[name=course]').options.length,4);
+    input('course',String(course.id));
     input('title','UI Book');
     input('doctor','Demo Instructor');
     find('#f button[type=submit]').click();
     await wait('.detail .facts');
     assert.equal(find('.detail h2').textContent,'UI Book');
+    assert.ok(find('.facts').textContent.includes(course.courseName));
+    const savedBook = (await db.query("SELECT university_id, major_id, course_code FROM products WHERE title='UI Book'")).rows[0];
+    assert.equal(savedBook.university_id,course.universityId);
+    assert.equal(savedBook.major_id,course.majorId);
+    assert.equal(savedBook.course_code,course.courseCode);
     w.location.hash = 'me';
     (await wait('#view [data-act=logout]')).click();
     await wait('.h-login');
