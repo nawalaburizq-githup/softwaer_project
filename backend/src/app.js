@@ -9,6 +9,7 @@ import { createAuthenticate, required } from './middleware/auth.js';
 import { errorHandler } from './utils.js';
 import { createSupportRoutes } from './routes/support.js';
 import { createAuthRoutes } from './routes/auth.js';
+import { createAuthExtraRoutes } from './routes/authExtra.js';
 import { createReferenceRoutes } from './routes/ref.js';
 import { createProductRoutes } from './routes/products.js';
 import { createOrderRoutes } from './routes/orders.js';
@@ -41,6 +42,7 @@ export function createApp({ ready = true, container = buildContainer({ env: proc
   app.use('/api', createAuthenticate(container.resolve('tokenService'), container.resolve('userRepository')));
   app.use('/api/support', support);
   app.use('/api/auth', auth);
+  app.use('/api/auth', createAuthExtraRoutes(container));
   app.use('/api/me', me);
   app.use('/api/ref', ref);
   app.use('/api/products', products);
