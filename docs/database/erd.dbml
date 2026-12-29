@@ -4,10 +4,10 @@
 
 Project UniMarket {
   database_type: 'PostgreSQL'
-  Note: 'University marketplace: sell, borrow and exchange study materials.'
+  Note: 'UniMarket: borrow and exchange books and slides. Migration 001 is additive. Apply 002 after the API update.'
 }
 
-// ───────────── Enums (implemented as VARCHAR + CHECK, mapped with @Enumerated(STRING)) ─────────────
+// Enums are implemented as VARCHAR with CHECK constraints.
 
 Enum user_role {
   STUDENT
@@ -16,7 +16,7 @@ Enum user_role {
 }
 
 Enum offer_type {
-  SALE
+  SALE [note: 'Legacy only. Blocked by migration 002.']
   BORROW
   EXCHANGE
 }
@@ -28,10 +28,24 @@ Enum product_condition {
   FAIR
 }
 
+Enum slide_format {
+  PRINTED
+  DIGITAL
+}
+
+Enum borrowing_period {
+  WEEK
+  TWO_WEEKS
+  MONTH
+  SEMESTER
+  AGREED
+}
+
 Enum product_status {
   AVAILABLE
   RESERVED
   SOLD
+  EXCHANGED
   BORROWED
   HIDDEN
 }
@@ -80,6 +94,18 @@ Table majors {
   faculty varchar(150)
 }
 
+Table academic_courses {
+  id bigint [pk, increment]
+  university_id bigint [not null, ref: > universities.id]
+  major_id bigint [not null, ref: > majors.id]
+  course_code varchar(20) [not null]
+  course_name varchar(150) [not null]
+  source_url text [not null]
+  indexes {
+    (university_id, major_id, course_code) [unique]
+  }
+}
+
 Table categories {
   id bigint [pk, increment]
   name varchar(80) [not null, unique]
@@ -91,6 +117,7 @@ Table categories {
 Table users {
   id bigint [pk, increment]
   full_name varchar(120) [not null]
+  student_number varchar(10) [unique, note: '6 to 10 digits, including leading zeros. Required for STUDENT after 002.']
   email varchar(150) [not null, unique]
   password_hash varchar(255) [not null, note: 'BCrypt']
   phone varchar(20)
@@ -115,8 +142,13 @@ Table products {
   isbn varchar(20) [note: 'filled from Open Library']
   author varchar(150)
   cover_image_url varchar(500)
-  price numeric(10,2)
-  condition product_condition [not null]
+  price numeric(10,2) [note: 'Legacy only. Must be null after 002.']
+  doctor_name varchar(60) [note: 'At least 3 characters. Required after 002.']
+  material_format slide_format [note: 'Slides only']
+  loan_period borrowing_period [note: 'BORROW only']
+  exchange_want varchar(100) [note: 'What the owner wants in exchange']
+  pickup_place varchar(60)
+  condition product_condition [note: 'Books only']
   offer_type offer_type [not null, note: 'one type per listing – Decision 2']
   status product_status [not null, default: 'AVAILABLE']
   view_count int [not null, default: 0]
@@ -133,6 +165,8 @@ Table products {
   Note: '''
   CHECK (price IS NULL OR price >= 0)
   CHECK ((offer_type = 'SALE' AND price IS NOT NULL) OR offer_type <> 'SALE')
+  After 002: only BORROW with loan_period or EXCHANGE with exchange_want.
+  Books use condition. Slides use material_format without ISBN.
   GIN index (pg_trgm) on title, course_name for text search & ranking.
   '''
 }
@@ -151,6 +185,7 @@ Table orders {
   order_type offer_type [not null, note: 'same enum as products – Decision 3']
   status order_status [not null, default: 'PENDING']
   offered_product_id bigint [ref: > products.id, note: 'EXCHANGE only']
+  exchange_offer_text varchar(150) [note: 'What the requester offers. Required for EXCHANGE after 002.']
   borrow_start date [note: 'BORROW only']
   borrow_end date [note: 'BORROW only']
   note text
@@ -230,12 +265,13 @@ Table import_jobs {
   status import_status [not null, default: 'PREVIEW']
   created_at timestamp [not null, default: `now()`]
 
-  Note: 'Per-row results are stored in MongoDB collection import_results.'
+  Note: 'Summary of a CSV import. The API must persist the result after confirmation.'
 }
 
 // ───────────── Groups (colour the diagram) ─────────────
 
 TableGroup reference_data {
+  academic_courses
   universities
   majors
   categories
@@ -260,15 +296,12 @@ TableGroup personalization_and_admin {
 ───────────── MongoDB collections (not rendered) ─────────────
 IDs such as userId / orderId hold PostgreSQL ids; no cross-DB FK, validated in services.
 
-notifications   { userId, type, title, body, data{orderId, productId}, read, emailSent, createdAt }
-                index { userId: 1, read: 1, createdAt: -1 }
+notifications   { userId, type, message, refId, read, createdAt }
+                index { userId: 1, createdAt: -1 }
 
-activity_logs   { actorId, action, entityType, entityId, changes{...}, createdAt }
-                optional TTL index on createdAt
+activity_logs   { userId, action, entity, entityId, meta, createdAt }
+                index { userId: 1, createdAt: -1 }
 
-messages        { orderId, senderId, receiverId, content, readAt, createdAt }
-                index { orderId: 1, createdAt: 1 }
-
-import_results  { importJobId, row, status, error, rawData{...} }
-                index { importJobId: 1 }
+support_messages { from, to, kind, ref, text, status, createdAt, resolvedBy, resolvedAt }
+                 indexes { from: 1, createdAt: -1 }, { to: 1, createdAt: -1 }
 */

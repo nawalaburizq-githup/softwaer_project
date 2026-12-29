@@ -1,4 +1,6 @@
 -- UniMarket – PostgreSQL schema (Neon)
+-- Fresh installations during the API transition. Existing databases use migrations/001.
+-- Apply migrations/002 only once the API supports the new required fields.
 
 
 CREATE EXTENSION IF NOT EXISTS pg_trgm;
@@ -17,6 +19,16 @@ CREATE TABLE IF NOT EXISTS majors (
     faculty  VARCHAR(150)
 );
 
+CREATE TABLE IF NOT EXISTS academic_courses (
+    id             BIGSERIAL PRIMARY KEY,
+    university_id  BIGINT NOT NULL REFERENCES universities(id),
+    major_id       BIGINT NOT NULL REFERENCES majors(id),
+    course_code    VARCHAR(20) NOT NULL,
+    course_name    VARCHAR(150) NOT NULL,
+    source_url     TEXT NOT NULL,
+    UNIQUE (university_id, major_id, course_code)
+);
+
 CREATE TABLE IF NOT EXISTS categories (
     id         BIGSERIAL PRIMARY KEY,
     name       VARCHAR(80) NOT NULL UNIQUE,
@@ -28,6 +40,7 @@ CREATE TABLE IF NOT EXISTS categories (
 CREATE TABLE IF NOT EXISTS users (
     id             BIGSERIAL PRIMARY KEY,
     full_name      VARCHAR(120) NOT NULL,
+    student_number VARCHAR(10) UNIQUE CHECK (student_number ~ '^[0-9]{6,10}$'),
     email          VARCHAR(150) NOT NULL UNIQUE,
     password_hash  VARCHAR(255) NOT NULL,
     phone          VARCHAR(20),
@@ -54,12 +67,19 @@ CREATE TABLE IF NOT EXISTS products (
     author           VARCHAR(150),
     cover_image_url  VARCHAR(500),
     price            NUMERIC(10,2) CHECK (price IS NULL OR price >= 0),
-    condition        VARCHAR(20) NOT NULL
+    doctor_name      VARCHAR(60) CHECK (length(btrim(doctor_name)) >= 3),
+    material_format  VARCHAR(10) CHECK (material_format IN ('PRINTED','DIGITAL')),
+    loan_period      VARCHAR(16) CHECK (offer_type = 'BORROW' OR loan_period IS NULL)
+                     CHECK (loan_period IN ('WEEK','TWO_WEEKS','MONTH','SEMESTER','AGREED')),
+    exchange_want    VARCHAR(100)
+                     CHECK (exchange_want IS NULL OR (offer_type = 'EXCHANGE' AND length(btrim(exchange_want)) >= 3)),
+    pickup_place     VARCHAR(60),
+    condition        VARCHAR(20)
                      CHECK (condition IN ('NEW', 'LIKE_NEW', 'GOOD', 'FAIR')),
     offer_type       VARCHAR(20) NOT NULL
                      CHECK (offer_type IN ('SALE', 'BORROW', 'EXCHANGE')),
     status           VARCHAR(20) NOT NULL DEFAULT 'AVAILABLE'
-                     CHECK (status IN ('AVAILABLE', 'RESERVED', 'SOLD', 'BORROWED', 'HIDDEN')),
+                     CHECK (status IN ('AVAILABLE', 'RESERVED', 'SOLD', 'EXCHANGED', 'BORROWED', 'HIDDEN')),
     view_count       INT       NOT NULL DEFAULT 0,
     created_at       TIMESTAMP NOT NULL DEFAULT now(),
     updated_at       TIMESTAMP NOT NULL DEFAULT now(),
@@ -91,6 +111,8 @@ CREATE TABLE IF NOT EXISTS orders (
                         CHECK (status IN ('PENDING', 'ACCEPTED', 'REJECTED',
                                           'CANCELLED', 'COMPLETED', 'RETURNED')),
     offered_product_id  BIGINT REFERENCES products(id),
+    exchange_offer_text VARCHAR(150)
+                        CHECK (exchange_offer_text IS NULL OR (order_type = 'EXCHANGE' AND length(btrim(exchange_offer_text)) > 0)),
     borrow_start        DATE,
     borrow_end          DATE,
     note                TEXT,
@@ -167,5 +189,5 @@ CREATE TABLE IF NOT EXISTS import_jobs (
 --Starter data 
 
 INSERT INTO categories (name) VALUES
-    ('Books'), ('References'), ('Tools'), ('Devices')
+    ('Books'), ('Slides')
 ON CONFLICT (name) DO NOTHING;
