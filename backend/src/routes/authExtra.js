@@ -12,7 +12,10 @@ const resetSchema = z.object({
   token: z.string().min(20).max(1000),
   password: z.string().min(8, 'كلمة المرور 8 أحرف على الأقل').refine(v => Buffer.byteLength(v) <= 72, 'كلمة المرور طويلة جداً'),
 });
-const googleSchema = z.object({ credential: z.string().min(20).max(5000) });
+const googleSchema = z.object({
+  credential: z.string().min(20).max(5000),
+  studentNumber: z.string().trim().regex(/^\d{6,10}$/, 'الرقم الجامعي من 6 إلى 10 أرقام').optional(),
+});
 
 // Brevo works over HTTPS (Railway Free/Hobby block SMTP). Without a key, the old SMTP sender is used.
 async function deliver(env, user, subject, text) {
@@ -92,12 +95,19 @@ export function createAuthExtraRoutes(container, { send = deliver, google = veri
     let profile;
     try { profile = await google(req.body.credential, env.GOOGLE_CLIENT_ID); }
     catch { throw new HttpError(401, 'تعذر التحقق من حساب جوجل'); }
-    if (!profile.email_verified) throw new HttpError(401, 'بريد جوجل غير موثق');
+    if (profile.email_verified !== true || !profile.email || !profile.sub)
+      throw new HttpError(401, 'بريد جوجل غير موثق');
     const email = profile.email.toLowerCase();
+    if (!email.endsWith('@gmail.com') && !profile.hd)
+      throw new HttpError(403, 'استخدم حساب Gmail أو حساب Google Workspace الجامعي');
     let user = await users.findByEmail(email);
     if (!user) {
+      const { studentNumber } = req.body;
+      if (!studentNumber) return res.json({ needsStudentNumber: true });
+      if (await users.findByStudentNumber(studentNumber))
+        throw new HttpError(409, 'الرقم الجامعي مسجل. ادخل بالرقم الجامعي أو اختر حساب Google المرتبط به.');
       user = await users.createStudent({
-        studentNumber: null, email, fullName: String(profile.name || email).slice(0, 120),
+        studentNumber, email, fullName: String(profile.name || email).slice(0, 120),
         passwordHash: await hasher.hash(randomBytes(32).toString('hex')),
         phone: null, universityId: null, majorId: null,
       });

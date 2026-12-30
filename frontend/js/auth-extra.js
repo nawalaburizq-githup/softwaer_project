@@ -1,4 +1,4 @@
-// Adds Google sign-in, email sign-up button, forgot/reset password pages. Loaded after app.js.
+// Adds Google sign-in, forgot/reset password pages. Loaded after app.js.
 (() => {
   const originalLogin = views.login;
   const signIn = token => { changeSession(token); location.hash = 'home'; };
@@ -10,21 +10,19 @@
     const student = !['moderator', 'admin'].includes(arg);
     form.insertAdjacentHTML('afterend', `
       <p class="count"><a class="lnk" href="#forgot">نسيت كلمة المرور؟</a></p>
-      ${student ? `<div class="form"><div id="gbtn"></div>
-        <button type="button" class="btn solid" id="byEmail">التسجيل بالبريد الإلكتروني</button></div>` : ''}`);
+      ${student ? `<div class="form"><div id="gbtn"></div></div>` : ''}`);
     if (!student) return;
-    $('#byEmail').onclick = () => {
-      document.querySelector('#mode [data-up="1"]').click();
-      form.scrollIntoView({ behavior: 'smooth' });
-      form.elements.name.focus();
-    };
     setupGoogle($('#gbtn'));
   };
 
   async function setupGoogle(box) {
     try {
       const { googleClientId } = await api('/auth/config');
-      if (!googleClientId || !box.isConnected) return;
+      if (!box.isConnected) return;
+      if (!googleClientId) {
+        box.textContent = 'تسجيل الدخول باستخدام Google غير مفعّل حاليًا.';
+        return;
+      }
       if (!window.google?.accounts) await new Promise((ok, fail) => {
         const s = document.createElement('script');
         s.src = 'https://accounts.google.com/gsi/client';
@@ -35,12 +33,33 @@
       google.accounts.id.initialize({
         client_id: googleClientId,
         callback: async ({ credential }) => {
-          try { signIn((await api('/auth/google', 'POST', { credential })).token); }
+          if (!box.isConnected) return;
+          try {
+            const result = await api('/auth/google', 'POST', { credential });
+            if (!box.isConnected) return;
+            if (!result.needsStudentNumber) return signIn(result.token);
+            box.innerHTML = `<form class="form">
+              <p class="note">لإكمال التسجيل باستخدام Google، أدخل رقمك الجامعي مرة واحدة.</p>
+              <label>الرقم الجامعي<input name="studentNumber" inputmode="numeric" dir="ltr" required pattern="[0-9]{6,10}" maxlength="10" placeholder="من 6 إلى 10 أرقام"></label>
+              <p class="err" role="alert"></p>
+              <button class="btn solid" type="submit">إكمال التسجيل</button>
+            </form>`;
+            const form = box.querySelector('form');
+            form.elements.studentNumber.focus();
+            form.onsubmit = e => {
+              e.preventDefault();
+              run(form, async () => {
+                const studentNumber = form.elements.studentNumber.value.trim();
+                const session = await api('/auth/google', 'POST', { credential, studentNumber });
+                if (box.isConnected) signIn(session.token);
+              });
+            };
+          }
           catch (e) { toast(e.message, true); }
         }
       });
       google.accounts.id.renderButton(box, { theme: 'outline', size: 'large', width: 280, locale: 'ar' });
-    } catch { /* The email button still works without Google. */ }
+    } catch { box.textContent = 'تعذر تحميل تسجيل الدخول باستخدام Google. أعد تحميل الصفحة.'; }
   }
 
   views.forgot = () => {
