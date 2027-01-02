@@ -38,7 +38,8 @@
       type="email"
       autocomplete="email"
       dir="ltr" /></label
-  >} @if(student){<label
+  ><um-whatsapp-field [control]="form.controls.whatsappPhone" />
+  } @if(student){<label
     >الرقم الجامعي<input
       name="uid"
       formControlName="uid"

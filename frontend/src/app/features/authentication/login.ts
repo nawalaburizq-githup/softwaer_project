@@ -1,6 +1,7 @@
 import { Component, ElementRef, ViewChild, inject, signal } from '@angular/core';
 import { RouterLink } from '@angular/router';
 import { FormBuilder, ReactiveFormsModule, Validators } from '@angular/forms';
+import { WhatsAppField, normalizePhone } from '../../shared/whatsapp';
 import { View } from '../../core/store';
 import { User, login } from '../../core/models';
 interface Session {
@@ -16,7 +17,7 @@ declare global {
     google?: { accounts: { id: GoogleId } };
   }
 }
-@Component({ imports: [ReactiveFormsModule, RouterLink], templateUrl: './login.html' })
+@Component({ imports: [ReactiveFormsModule, RouterLink, WhatsAppField], templateUrl: './login.html' })
 export default class Login extends View {
   role = login.find((x) => x.path === this.route.snapshot.params['role']) || login[0];
   student = this.role.path === 'student';
@@ -24,6 +25,7 @@ export default class Login extends View {
   fb = inject(FormBuilder).nonNullable;
   form = this.fb.group({
     name: '',
+    whatsappPhone: '',
     universityId: '',
     majorId: '',
     signupEmail: ['', Validators.email],
@@ -63,6 +65,7 @@ export default class Login extends View {
         ...(this.up
           ? {
               fullName: d.name.trim(),
+              whatsappPhone: normalizePhone(d.whatsappPhone),
               email: d.signupEmail.trim(),
               universityId: Number(d.universityId) || null,
               majorId: Number(d.majorId) || null,

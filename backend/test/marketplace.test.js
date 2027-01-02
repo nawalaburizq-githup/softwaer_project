@@ -142,6 +142,15 @@ test('marketplace API with isolated PostgreSQL and stubbed notifications', async
   await request('POST','/notifications/invalid/read',reader,undefined,400);
   await request('PATCH','/admin/users/4',admin,{active:false},400);
   assert.equal((await request('GET','/admin/users',admin)).length,4);
+  const contact = (order, token, status = 200) =>
+    request('GET','/orders/'+order.id+'/contact',token,undefined,status);
+  const phone = (token, value, status = 200) => request('PATCH','/me/phone',token,{phone:value},status);
+  await phone(null,'+970591234567',401);
+  await phone(reader,'0599999999',400);
+  await phone(reader,'https://wa.me/123',400);
+  assert.equal((await phone(owner,'+970 59-123-4567')).whatsappPhone,'+970591234567');
+  assert.equal((await request('GET','/me',owner)).whatsappPhone,'+970591234567');
+  assert.ok(!JSON.stringify(await request('GET','/products/'+id,reader)).includes('591234567'));
   const borrow = { productId:id,orderType:'BORROW' };
   await request('POST','/orders',owner,borrow,400);
   const first = await request('POST','/orders',reader,borrow,201);
@@ -149,8 +158,22 @@ test('marketplace API with isolated PostgreSQL and stubbed notifications', async
   await request('POST','/orders',other,borrow,201);
   const change = (order,status,who=owner,code=200) =>
     request('PATCH','/orders/'+order.id+'/status',who,{status},code);
+  await contact(first,null,401);
+  await contact(first,reader,403);
   await change(first,'ACCEPTED',reader,403);
   await change(first,'ACCEPTED');
+  await contact(first,admin,403);
+  await contact(first,other,403);
+  await contact(first,owner,404);
+  await db.query("UPDATE users SET phone='+972501111111' WHERE id=2");
+  await contact(first,owner,404);
+  await phone(reader,'00972501234567');
+  assert.deepEqual(await contact(first,owner),{phone:'+972501234567'});
+  assert.deepEqual(await contact(first,reader),{phone:'+970591234567'});
+  assert.ok(!JSON.stringify(await request('GET','/orders/incoming',owner)).includes('501234567'));
+  await phone(reader,null);
+  await contact(first,owner,404);
+  await phone(reader,'+972501234567');
   assert.equal((await request('GET','/orders/mine',other))[0].status,'REJECTED');
   assert.equal((await request('GET','/orders/incoming',owner)).length,2);
   const reportData = { productId:id, reason:'FAKE' };
@@ -162,14 +185,18 @@ test('marketplace API with isolated PostgreSQL and stubbed notifications', async
   await request('PATCH','/moderation/reports/'+report.id,admin,decision,409);
   assert.equal((await review())[0].status,'PENDING');
   await change(first,'COMPLETED');
+  await contact(first,reader);
   await request('DELETE','/products/'+id,owner,undefined,409);
   await change(first,'RETURNED');
+  await contact(first,reader,403);
   assert.equal((await request('GET','/products/'+id)).status,'AVAILABLE');
   const cancelled = await request('POST','/orders',reader,borrow,201);
   await change(cancelled,'ACCEPTED');
   await change(cancelled,'CANCELLED',reader);
+  await contact(cancelled,owner,403);
   const declined = await request('POST','/orders',reader,borrow,201);
   await change(declined,'REJECTED');
+  await contact(declined,reader,403);
   await request('PATCH','/moderation/reports/'+report.id,admin,decision);
   assert.equal((await review()).length,0);
   await request('GET','/products/'+id,null,undefined,404);
@@ -182,7 +209,9 @@ test('marketplace API with isolated PostgreSQL and stubbed notifications', async
   await request('POST','/orders',reader,swap,400);
   const offer = await request('POST','/orders',reader,{...swap,exchangeOfferText:'Biology'},201);
   await change(offer,'ACCEPTED');
+  await contact(offer,reader);
   await change(offer,'COMPLETED');
+  await contact(offer,reader,403);
   assert.equal((await request('GET','/products/'+item.id)).status,'EXCHANGED');
   assert.ok(notices.some(n=>n.type==='NEW_ORDER'));
   const form = new FormData();

@@ -46,6 +46,7 @@ export async function exercise(t, { base, course, db, admin, owner, other }) {
     await input('name', 'UI Student');
     await input('uid', '090909');
     await input('signupEmail', 'ui@example.test');
+    await input('whatsappPhone', '+970591234000');
     await input('pass', 'ui-test-password');
     await click('#send');
     await wait('#list .ad');
@@ -93,6 +94,12 @@ export async function exercise(t, { base, course, db, admin, owner, other }) {
     await click('#view [data-act=cancel]');
     await wait('#view .cancelled');
     await go('settings');
+    assert.equal(await el('[name=whatsappPhone]').inputValue(), '+970591234000');
+    await input('whatsappPhone', '+970591234567');
+    await Promise.all([
+      page.waitForResponse(r => r.url().endsWith('/me/phone') && r.status() === 200),
+      button('حفظ رقم واتساب'),
+    ]);
     await input('city', 'Gaza');
     await Promise.all([
       page.waitForResponse(
@@ -125,10 +132,25 @@ export async function exercise(t, { base, course, db, admin, owner, other }) {
     await click('[data-act=req]');
     await wait('[data-act=cancel]');
     await switchUser(student, 'reqs');
+    assert.equal(await page.locator('.whatsapp').count(), 0);
     await button('قبول');
+    await wait('.whatsapp');
+    await switchUser(other,'reqs');
+    await page.route('https://wa.me/**', route => route.fulfill({ status: 204 }));
+    const [outgoing] = await Promise.all([
+      page.waitForRequest('https://wa.me/**'),
+      click('.whatsapp'),
+    ]);
+    const destination = new URL(outgoing.url());
+    assert.equal(destination.pathname, '/970591234567');
+    assert.ok(destination.searchParams.get('text').includes('UI Book'));
+    await switchUser(student,'reqs');
     await button('تم التسليم');
+    await wait('.done');
+    await wait('.whatsapp');
     await button('تم الإرجاع');
     await wait('.returned');
+    assert.equal(await page.locator('.whatsapp').count(), 0);
     await go('item/' + saved.id);
     await click('.acts a');
     await wait('#cat');

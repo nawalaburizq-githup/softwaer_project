@@ -1,4 +1,5 @@
 export interface User {
+  whatsappPhone?: string | null;
   id: number;
   fullName: string;
   email: string;

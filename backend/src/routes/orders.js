@@ -15,6 +15,11 @@ export function createOrderRoutes(service) {
       res.json(camel(await service.list(req.user.id, path === 'incoming')));
     }));
   }
+  r.get('/:id(\\d+)/contact', wrap(async (req, res) => {
+    const id = Number(req.params.id);
+    if (!Number.isSafeInteger(id) || id < 1) return res.status(400).json({ message: 'رقم الطلب غير صالح' });
+    res.set('Cache-Control', 'no-store').json(await service.contact(req.user.id, id));
+  }));
   r.patch('/:id(\\d+)/status', validate(statusSchema), wrap(async (req, res) => {
     res.json(camel(await service.changeStatus(req.user.id, req.params.id, req.body.status)));
   }));

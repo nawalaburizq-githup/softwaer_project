@@ -29,6 +29,12 @@ export class UserRepository {
     const { rows } = await this.#db.query('SELECT * FROM users WHERE lower(email) = lower($1)', [email]);
     return toUser(rows[0]);
   }
+  async updatePhone(id, phone) {
+    const { rows } = await this.#db.query(
+      'UPDATE users SET phone=$2, updated_at=now() WHERE id=$1 AND is_active RETURNING phone',
+      [id, phone]);
+    return rows[0];
+  }
   async createStudent(d) {
     const { rows } = await this.#db.query(
       `INSERT INTO users (student_number, full_name, email, password_hash, phone, university_id, major_id, role)

@@ -1,5 +1,7 @@
 import { ForbiddenError, NotFoundError, UnauthorizedError } from '../errors/AppError.js';
 
+import { encodeWhatsApp, readWhatsApp } from '../whatsapp.js';
+
 const STAFF_ROLES = ['MODERATOR', 'ADMIN'];
 
 /**
@@ -23,7 +25,7 @@ export class AuthService {
       fullName: dto.fullName,
       email: dto.email,
       passwordHash: await this.#hasher.hash(dto.password),
-      phone: dto.phone ?? null,
+      phone: encodeWhatsApp(dto.whatsappPhone) ?? dto.phone ?? null,
       universityId: dto.universityId ?? null,
       majorId: dto.majorId ?? null,
     });
@@ -43,7 +45,13 @@ export class AuthService {
   async getProfile(userId) {
     const user = await this.#users.findById(userId);
     if (!user) throw new NotFoundError('المستخدم غير موجود', 'USER_NOT_FOUND');
-    return AuthService.toPublic(user);
+    return { ...AuthService.toPublic(user), whatsappPhone: readWhatsApp(user.phone) };
+  }
+
+  async updatePhone(userId, phone) {
+    const updated = await this.#users.updatePhone(userId, encodeWhatsApp(phone));
+    if (!updated) throw new NotFoundError('المستخدم غير موجود', 'USER_NOT_FOUND');
+    return { whatsappPhone: readWhatsApp(updated.phone) };
   }
 
   async #login(user, password, allowedRoles) {

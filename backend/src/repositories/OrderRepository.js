@@ -16,6 +16,19 @@ export class OrderRepository {
     return (await this.#db.query(LIST_SQL + ' WHERE ' + field + '=$1 ORDER BY o.created_at DESC', [userId])).rows;
   }
 
+  // Authorize and select only the other participant's number in a single snapshot.
+  async contact(orderId, userId) {
+    const { rows } = await this.#db.query(
+      `SELECT peer.phone
+       FROM orders o JOIN products p ON p.id = o.product_id
+       JOIN users peer ON peer.id = CASE WHEN p.owner_id = $2 THEN o.requester_id ELSE p.owner_id END
+       WHERE o.id = $1 AND $2 IN (p.owner_id, o.requester_id)
+         AND p.deleted_at IS NULL AND peer.is_active
+         AND (o.status = 'ACCEPTED' OR (o.status = 'COMPLETED' AND o.order_type = 'BORROW'))`,
+      [orderId, userId]);
+    return rows[0];
+  }
+
   async lockProduct(id) {
     return (await this.#db.query('SELECT * FROM products WHERE id=$1 AND deleted_at IS NULL FOR UPDATE', [id])).rows[0];
   }

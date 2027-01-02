@@ -3,12 +3,23 @@ import { RouterLink } from '@angular/router';
 import { FormBuilder, ReactiveFormsModule } from '@angular/forms';
 import { Theme } from '../../shared/theme';
 import { Preferences } from '../../core/models';
+import { WhatsAppField, normalizePhone } from '../../shared/whatsapp';
 import { View } from '../../core/store';
 @Component({
-  imports: [Theme, ReactiveFormsModule, RouterLink],
+  imports: [WhatsAppField, Theme, ReactiveFormsModule, RouterLink],
   template: ` <h3 class="sec">لون التطبيق</h3>
     <div class="panel-box"><um-theme /></div>
     @if (s.user()) {
+      <h3 class="sec">التواصل عبر واتساب</h3>
+      <form class="form" [formGroup]="contact" (ngSubmit)="savePhone()">
+        <um-whatsapp-field [control]="contact.controls.phone" />
+        <div class="acts">
+          <button class="btn solid-s" type="submit" [disabled]="busy()">حفظ رقم واتساب</button>
+          @if (s.user()?.whatsappPhone) {
+            <button class="btn ghost" type="button" [disabled]="busy()" (click)="savePhone(true)">إيقاف المشاركة وحذف الرقم</button>
+          }
+        </div>
+      </form>
       <h3 class="sec">تفضيلاتي</h3>
       @if (ready()) {
         <form class="form" id="pf" [formGroup]="form" (ngSubmit)="save()">
@@ -73,6 +84,17 @@ export default class Settings extends View {
         this.ids = new Set(p.categoryIds);
         this.ready.set(true);
       });
+  }
+  contact = inject(FormBuilder).nonNullable.group({ phone: this.s.user()?.whatsappPhone ?? '' });
+
+  savePhone(remove = false) {
+    void this.run(async () => {
+      const phone = remove ? null : normalizePhone(this.contact.controls.phone.value);
+      const result = await this.s.api<{ whatsappPhone: string | null }>('/me/phone', 'PATCH', { phone });
+      this.s.user.update(user => user && { ...user, whatsappPhone: result.whatsappPhone });
+      this.contact.controls.phone.setValue(result.whatsappPhone ?? '');
+      this.s.toast(phone ? 'تم حفظ رقم واتساب' : 'تم إيقاف مشاركة الرقم');
+    });
   }
   save() {
     void this.run(async () => {

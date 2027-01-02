@@ -1,3 +1,4 @@
+import { readWhatsApp } from '../whatsapp.js';
 import { HttpError } from '../utils.js';
 
 const typeLabel = { BORROW: 'استعارة', EXCHANGE: 'تبادل' };
@@ -73,5 +74,13 @@ export function createOrderService(orders, transaction, notifications, logActivi
     return result.order;
   }
 
-  return { create, changeStatus, list: (userId, incoming) => orders.list(userId, incoming) };
+  async function contact(userId, id) {
+    const peer = await orders.contact(id, userId);
+    if (!peer) throw new HttpError(403, 'التواصل غير متاح لهذا الطلب');
+    const phone = readWhatsApp(peer.phone);
+    if (!phone) throw new HttpError(404, 'لم يشارك الطرف الآخر رقم واتساب');
+    return { phone };
+  }
+
+  return { create, changeStatus, contact, list: (userId, incoming) => orders.list(userId, incoming) };
 }

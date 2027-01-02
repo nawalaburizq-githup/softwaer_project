@@ -1,8 +1,14 @@
 import { Component, computed } from '@angular/core';
 import { RouterLink } from '@angular/router';
+import { Order } from '../../core/models';
 import { View } from '../../core/store';
 @Component({
   imports: [RouterLink],
+  styles: [`
+    .btn.whatsapp { background: #117641; color: white; border-color: #117641; white-space: normal; }
+    .btn.whatsapp:hover { background: #0c5c32; }
+    @media(max-width: 500px) { .row.ad .side:has(.whatsapp) { grid-column: 1 / -1; } }
+  `],
   template: ` @for (section of sections(); track section.title) {
     <h3 class="sec">
       {{ section.title }}
@@ -40,6 +46,11 @@ import { View } from '../../core/store';
             </p>
           </div>
           <div class="side">
+            @if (r.status === 'ACCEPTED' || (r.status === 'COMPLETED' && r.orderType === 'BORROW')) {
+              <button type="button" class="btn whatsapp" [disabled]="busy()" (click)="contact(r,section.incoming)">
+                تواصل عبر واتساب
+              </button>
+            }
             @if (section.incoming) {
               @if (r.status === 'PENDING') {
                 <button class="btn solid-s" [disabled]="busy()" (click)="update(r.id, 'ACCEPTED')">
@@ -99,6 +110,18 @@ export default class Orders extends View {
     COMPLETED: 'تم التسليم',
     RETURNED: 'انتهى هذا الطلب',
   };
+  contact(order: Order, incoming: boolean) {
+    void this.run(async () => {
+      const { phone } = await this.s.api<{ phone: string }>('/orders/' + order.id + '/contact');
+      if (this.destroy.destroyed) return;
+      const name = incoming ? order.requesterName : order.ownerName;
+      const action = order.status === 'COMPLETED' ? 'الإرجاع'
+        : order.orderType === 'EXCHANGE' ? 'التبادل' : 'التسليم';
+      const text = 'مرحبًا ' + name + '، أنا ' + this.s.user()?.fullName +
+        ' من UniMarket. بخصوص «' + order.productTitle + '»، متى وأين يناسبك ' + action + '؟';
+      window.location.assign('https://wa.me/' + phone.replace(/\D/g, '') + '?text=' + encodeURIComponent(text));
+    });
+  }
   update(id: number, status: string) {
     void this.run(async () => {
       await this.s.api('/orders/' + id + '/status', 'PATCH', { status });

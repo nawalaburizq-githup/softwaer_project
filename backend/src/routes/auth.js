@@ -2,7 +2,7 @@ import { Router } from 'express';
 import { validate } from '../middleware/validate.js';
 import { required } from '../middleware/auth.js';
 import { wrap } from '../utils.js';
-import { registerSchema, loginSchema } from '../validators/auth.schemas.js';
+import { registerSchema, loginSchema, phoneSchema } from '../validators/auth.schemas.js';
 
 export function createAuthRoutes(authService) {
   const auth = Router();
@@ -17,7 +17,10 @@ export function createAuthRoutes(authService) {
   }));
   const me = Router();
   me.get('/', required, wrap(async (req, res) => {
-    res.json(await authService.getProfile(req.user.id));
+    res.set('Cache-Control', 'no-store').json(await authService.getProfile(req.user.id));
+  }));
+  me.patch('/phone', required, validate(phoneSchema), wrap(async (req, res) => {
+    res.set('Cache-Control', 'no-store').json(await authService.updatePhone(req.user.id, req.body.phone));
   }));
   return { auth, me };
 }
