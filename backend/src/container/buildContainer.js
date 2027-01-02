@@ -41,7 +41,7 @@ export function buildContainer({ env, db, transaction, overrides = {} }) {
   c.register('tokenService', () => new TokenService({ secret: env.JWT_SECRET, expiresIn: env.JWT_EXPIRES_IN ?? '24h' }));
 
   c.register('mongo', () => mongoDb);
-  c.register('sendEmail', () => sendEmail);
+  c.register('sendEmail', () => (to, name, subject, text) => sendEmail(to, name, subject, text, env));
   c.register('lookupIsbn', () => lookupIsbn);
   c.register('activityRepository', k => new ActivityRepository(k.resolve('mongo')));
   c.register('logActivity', k => createActivityLogger(k.resolve('activityRepository')));

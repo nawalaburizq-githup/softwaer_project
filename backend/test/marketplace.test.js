@@ -7,7 +7,7 @@ import { MongoClient } from 'mongodb';
 
 Object.assign(process.env, {
   JWT_SECRET: 'test-only'.repeat(5), POSTGRES_URL: 'postgres://localhost/test',
-  MONGODB_URI: 'mongodb://localhost', EMAIL_USER: '', EMAIL_PASS: '',
+  MONGODB_URI: 'mongodb://localhost', EMAIL_USER: '', EMAIL_PASS: '', GOOGLE_CLIENT_ID: '',
 });
 const { createApp } = await import('../src/app.js');
 const { pool, connectMongo } = await import('../src/db.js');
@@ -45,7 +45,22 @@ test('marketplace API with isolated PostgreSQL and stubbed notifications', async
   };
   t.mock.method(MongoClient.prototype, 'connect', async () => {});
   t.mock.method(MongoClient.prototype, 'db', () => ({
-    collection: name => name === 'support_messages' ? support : ({ createIndex() {}, countDocuments() { return 0; }, insertOne(doc) { notices.push(doc); } }),
+    collection(name) {
+      if (name === 'support_messages') return support;
+      return {
+        createIndex() {},
+        countDocuments() { return 0; },
+        insertOne(doc) { notices.push(doc); },
+        find() {
+          return {
+            sort() { return this; },
+            skip() { return this; },
+            limit() { return this; },
+            toArray() { return []; }
+          };
+        },
+      };
+    },
   }));
   await connectMongo();
   const server = createApp().listen(0, '127.0.0.1');
@@ -196,101 +211,8 @@ test('marketplace API with isolated PostgreSQL and stubbed notifications', async
   await request('PATCH','/admin/users/2',admin,{active:false});
   await request('GET','/me',reader,undefined,403);
 
-  await t.test('frontend registers, publishes, restores a session and signs out via Express', async t => {
-    const { JSDOM } = await import('jsdom');
-    const base = 'http://127.0.0.1:'+server.address().port;
-    const open = (page, session) => JSDOM.fromURL(base+'/#'+page, {
-      runScripts:'dangerously', resources:'usable',
-      beforeParse(w) {
-        if (session) w.sessionStorage.setItem('unimarket.session',session);
-        w.fetch = (path,options) => fetch(new URL(path,base),options);
-        w.scrollTo = () => {};
-        w.AbortSignal = AbortSignal;
-      },
-    });
-    let w = (await open('login/student')).window;
-    t.after(() => w.close());
-    const find = s => w.document.querySelector(s);
-    async function wait(s) {
-      for (let i=0;i<300;i++) {
-        if (find(s)) return find(s);
-        await new Promise(r=>setTimeout(r,30));
-      }
-      assert.fail(s+' '+find('#view').textContent.slice(0,350)+' '+find('#notice')?.textContent);
-    }
-    (await wait('[data-up="1"]')).click();
-    const input = (name,value) => { find('[name="'+name+'"]').value=value; };
-    assert.equal(find('[name=universityId]').options.length,4);
-    assert.equal(find('[name=majorId]').options.length,7);
-    input('universityId',String(course.universityId));
-    input('majorId',String(course.majorId));
-    input('name','UI Student');
-    input('uid','090909');
-    input('signupEmail','ui@example.test');
-    input('pass','ui-test-password');
-    find('#send').click();
-    await wait('#list .ad');
-    assert.equal(find('.h-user').textContent,'UI Student');
-    assert.ok(w.sessionStorage.getItem('unimarket.session'));
-    assert.equal(w.localStorage.length,1);
-    find('#list .heart').click();
-    await wait('#list .heart.on');
-    w.location.hash = 'add';
-    await wait('#cat');
-    assert.equal(find('[name=uni]').value,String(course.universityId));
-    assert.equal(find('[name=major]').value,String(course.majorId));
-    assert.equal(find('[name=course]').options.length,4);
-    input('course',String(course.id));
-    input('title','UI Book');
-    input('doctor','Demo Instructor');
-    find('#f button[type=submit]').click();
-    await wait('.detail .facts');
-    assert.equal(find('.detail h2').textContent,'UI Book');
-    assert.ok(find('.facts').textContent.includes(course.courseName));
-    const savedBook = (await db.query("SELECT university_id, major_id, course_code FROM products WHERE title='UI Book'")).rows[0];
-    assert.equal(savedBook.university_id,course.universityId);
-    assert.equal(savedBook.major_id,course.majorId);
-    assert.equal(savedBook.course_code,course.courseCode);
-    w.location.hash = 'me';
-    (await wait('#view [data-act=logout]')).click();
-    await wait('.h-login');
-    assert.equal(w.sessionStorage.getItem('unimarket.session'),null);
-    await wait('#list .ad');
-    w.location.hash = 'login/student';
-    await wait('#send');
-    input('uid','090909');
-    input('pass','ui-test-password');
-    find('#send').click();
-    await wait('#list .ad');
-    assert.equal(find('.h-user').textContent,'UI Student');
-    const session = w.sessionStorage.getItem('unimarket.session');
-    w.close();
-    w = (await open('favs',session)).window;
-    await wait('#view .heart.on');
-    assert.equal(find('.h-user').textContent,'UI Student');
-    find('#view [data-act=req]').click();
-    await wait('#view [data-act=cancel]');
-    w.location.hash = 'reqs';
-    (await wait('#view [data-act=cancel]')).click();
-    await wait('#view .cancelled');
-    w.location.hash = 'settings';
-    await wait('#pf');
-    input('city','Gaza');
-    find('#pf button[type=submit]').click();
-    for (let i=0;i<300 && find('#pf')?.dataset.busy;i++) await new Promise(r=>setTimeout(r,20));
-    await wait('#pf');
-    assert.equal(find('[name=city]').value,'Gaza');
-    w.close();
-    w = (await open('me','expired')).window;
-    await wait('.roles');
-    assert.equal(w.sessionStorage.getItem('unimarket.session'),null);
-    assert.equal(find('.h-user'),null);
-    w.close();
-    w = (await open('admin',admin)).window;
-    await wait('#panel .stats');
-    find('[data-t=users]').click();
-    await wait('[data-act=active]');
-    find('[data-t=ads]').click();
-    await wait('[data-act=show]');
+  await t.test('Angular marketplace through Express and Chromium', async t => {
+    const { exercise } = await import('../../frontend/test/marketplace.mjs');
+    await exercise(t, { base: 'http://127.0.0.1:' + server.address().port, course, db, admin, owner, other });
   });
 });

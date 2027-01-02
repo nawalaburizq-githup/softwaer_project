@@ -22,7 +22,7 @@ export function createApp({ ready = true, container = buildContainer({ env: proc
   app.use(cors({ origin: origins?.includes('*') || !origins ? true : origins }));
   app.use(express.json({ limit: '1mb' }));
 
-  const frontend = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '../../frontend');
+  const frontend = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '../../frontend/dist/browser');
   app.use(express.static(frontend));
   app.get('/api/health', (_q, res) => res.status(ready ? 200 : 503).json({ ok: ready }));
   if (!ready) {

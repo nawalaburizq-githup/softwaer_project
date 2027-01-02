@@ -1,0 +1,95 @@
+<header class="site">
+  <div class="inner">
+    <a class="brand" routerLink="/home">UniMarket</a>
+    <nav class="main-nav" aria-label="التنقل الرئيسي">
+      @for(l of links;track l[0]){<a
+        [routerLink]="'/'+l[0]"
+        [class.on]="page()===l[0]||(page()==='item'&&l[0]==='home')"
+        >{{l[1]}} @if(l[0]==='reqs'&&s.pending()){<i id="rb" class="badge">{{s.pending()}}</i>}
+        @if(l[0]==='notes'&&s.unread()){<i id="nb" class="badge">{{s.unread()}}</i>}</a
+      >}
+    </nav>
+    <div class="head-actions">
+      <span id="hAuth"
+        ><a [class]="s.user()?'h-user':'h-login'" routerLink="/me"
+          >{{s.user()?.fullName||'تسجيل الدخول'}}</a
+        ></span
+      >
+      <button
+        #button
+        id="menu"
+        class="menu-btn"
+        aria-label="القائمة"
+        [attr.aria-expanded]="menu()"
+        aria-controls="drawer"
+        (click)="toggle(!menu())"
+      >
+        <svg viewBox="0 0 24 24"><path d="M3 6h18v2H3zm0 5h18v2H3zm0 5h18v2H3z" /></svg><span>القائمة</span>
+      </button>
+    </div>
+  </div>
+</header>
+@if(page()!=='home'){
+<div class="page-head" id="pageHead">
+  <div class="inner">
+    @if(['item','favs','admin','settings','contact','login','reset','forgot'].includes(page())||page()==='add'&&s.router.url.includes('/add/')){<button
+      id="back"
+      class="back"
+      (click)="back()"
+    >
+      → رجوع</button
+    >}
+    <h1 id="title">{{page()==='me'&&!s.user()?'تسجيل الدخول':title()}}</h1>
+  </div>
+</div>
+}
+<main id="view" [class.market]="page()==='home'">
+  @if(s.error()){
+  <div class="empty">
+    {{s.error()}} <button class="btn" (click)="retry()">إعادة المحاولة</button>
+    <button class="btn" (click)="s.logout()">خروج</button>
+  </div>
+  } @else if(loading()){
+  <p class="empty" role="status">جارٍ التحميل…</p>
+  } <router-outlet />
+</main>
+<footer class="site-foot">
+  <div class="inner">UniMarket - السوق الجامعي لاستعارة وتبادل الكتب والسلايدات</div>
+</footer>
+<div class="scrim" [class.open]="menu()" (click)="toggle(false)"></div>
+<aside
+  #drawer
+  id="drawer"
+  tabindex="-1"
+  class="drawer"
+  [class.open]="menu()"
+  [attr.aria-hidden]="!menu()"
+  aria-label="القائمة الجانبية"
+>
+  <div class="d-head">
+    @if(s.user();as u){
+    <div class="avatar">{{u.fullName.charAt(0)}}</div>
+    <a routerLink="/me">{{u.fullName}}</a>}@else{
+    <div>
+      <b>زائر</b>
+      <p>غير مسجّل</p>
+    </div>
+    }
+  </div>
+  <nav class="d-list">
+    @for(l of links;track l[0]){<a class="m-only" [routerLink]="'/'+l[0]">{{l[1]}}</a>} @if(!s.user()){@for(l
+    of login;track l.path){<a [routerLink]="['/login',l.path]"><b>{{l.title}}</b><span>{{l.hint}}</span></a
+    >}} <a routerLink="/settings">الإعدادات</a
+    ><a routerLink="/contact/mod"><b>تواصل مع المشرف</b><span>بلاغات وملاحظات على المحتوى</span></a
+    ><a routerLink="/contact/admin"><b>تواصل مع مدير النظام</b><span>المشاكل التقنية</span></a>
+    @if(s.user()){<a routerLink="/favs">المفضلة</a>@if(s.staff()){<a routerLink="/admin">لوحة الإدارة</a
+    >}<button (click)="s.logout()">تسجيل الخروج</button>}
+  </nav>
+  <section class="d-sec">
+    <h3>لون الموقع</h3>
+    <um-theme />
+  </section>
+</aside>
+<div id="notice" role="status" [class.show]="!!s.notice().text" [class.bad]="s.notice().bad">
+  {{s.notice().text}}
+</div>

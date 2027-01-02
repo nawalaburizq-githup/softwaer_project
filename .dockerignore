@@ -5,3 +5,8 @@
 **/*.log
 docs
 backend/test
+
+frontend/.angular
+frontend/dist
+frontend/test
+.unimarket-before-angular

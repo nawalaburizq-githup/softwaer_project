@@ -1,0 +1,26 @@
+app-root,
+router-outlet + *,
+um-cards,
+um-request,
+um-heart {
+  display: contents;
+}
+#view.market {
+  width: 100%;
+  max-width: none;
+  padding-inline: 0;
+}
+.market-content {
+  width: min(1100px, 100%);
+  margin: auto;
+
+}
+[hidden] {
+  display: none !important;
+}
+button:disabled {
+  cursor: default;
+}
+.form input.ng-invalid.ng-touched {
+  border-color: #b85509;
+}

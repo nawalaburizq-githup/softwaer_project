@@ -5,7 +5,7 @@ import { z } from 'zod';
 import { validate } from '../middleware/validate.js';
 import { wrap, HttpError } from '../utils.js';
 import { AuthService } from '../services/AuthService.js';
-import { sendEmail } from '../../config/email.js';
+import { mailReady } from '../../config/email.js';
 
 const forgotSchema = z.object({ email: z.string().trim().email().max(150).toLowerCase() });
 const resetSchema = z.object({
@@ -16,19 +16,6 @@ const googleSchema = z.object({
   credential: z.string().min(20).max(5000),
   studentNumber: z.string().trim().regex(/^\d{6,10}$/, 'الرقم الجامعي من 6 إلى 10 أرقام').optional(),
 });
-
-// Brevo works over HTTPS (Railway Free/Hobby block SMTP). Without a key, the old SMTP sender is used.
-async function deliver(env, user, subject, text) {
-  if (!env.BREVO_API_KEY) return sendEmail(user.email, user.fullName, subject, text);
-  const res = await fetch('https://api.brevo.com/v3/smtp/email', {
-    method: 'POST',
-    headers: { 'api-key': env.BREVO_API_KEY, 'content-type': 'application/json' },
-    body: JSON.stringify({ sender: { name: 'UniMarket', email: env.MAIL_FROM }, to: [{ email: user.email }], subject, textContent: text }),
-    signal: AbortSignal.timeout(10000),
-  });
-  if (!res.ok) console.warn('Brevo delivery failed', res.status);
-  return res.ok;
-}
 
 let googleKeys = [];
 async function verifyGoogle(credential, clientId) {
@@ -44,8 +31,10 @@ async function verifyGoogle(credential, clientId) {
   });
 }
 
-export function createAuthExtraRoutes(container, { send = deliver, google = verifyGoogle } = {}) {
+export function createAuthExtraRoutes(container, { send, google = verifyGoogle } = {}) {
   const env = container.resolve('env');
+  const appUrl = env.APP_URL?.trim() || (env.RAILWAY_PUBLIC_DOMAIN && 'https://' + env.RAILWAY_PUBLIC_DOMAIN);
+  const deliver = send || ((_, user, subject, text) => container.resolve('sendEmail')(user.email, user.fullName, subject, text));
   const db = container.resolve('db');
   const users = container.resolve('userRepository');
   const hasher = container.resolve('passwordHasher');
@@ -60,7 +49,7 @@ export function createAuthExtraRoutes(container, { send = deliver, google = veri
 
   router.post('/forgot-password', validate(forgotSchema), wrap(async (req, res) => {
     const { email } = req.body;
-    if (!env.APP_URL) throw new HttpError(503, 'استعادة كلمة المرور غير مفعلة');
+    if (!appUrl || (!send && !mailReady(env))) throw new HttpError(503, 'استعادة كلمة المرور غير مفعلة');
     const now = Date.now();
     if (now - (lastSent.get(email) || 0) >= 60000) {
       if (lastSent.size > 5000) lastSent.clear();
@@ -68,9 +57,9 @@ export function createAuthExtraRoutes(container, { send = deliver, google = veri
       const user = await users.findByEmail(email);
       if (user?.isActive) {
         const token = jwt.sign({}, resetKey(user), { subject: String(user.id), expiresIn: '15m' });
-        const link = `${env.APP_URL.replace(/\/$/, '')}/#reset/${token}`;
+        const link = `${appUrl.replace(/\/$/, '')}/#reset/${token}`;
         // Not awaited: the response time must not reveal whether the account exists.
-        send(env, user, 'إعادة تعيين كلمة المرور', `لتعيين كلمة مرور جديدة افتح الرابط (صالح 15 دقيقة):\n${link}`)
+        deliver(env, user, 'إعادة تعيين كلمة المرور', `لتعيين كلمة مرور جديدة افتح الرابط (صالح 15 دقيقة):\n${link}`)
           .catch(() => console.warn('Reset email failed'));
       }
     }

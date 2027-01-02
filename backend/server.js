@@ -38,7 +38,10 @@ if (missing.length) {
 
 const port = Number(process.env.PORT || 4000);
 createApp({ ready: !missing.length }).listen(port, () => console.log('UniMarket listening on port', port));
-if (mailConfigured) {
+if (process.env.BREVO_API_KEY?.trim()) {
+  if (mailConfigured) console.log('Email configured via Brevo HTTPS');
+  else console.warn('Email disabled. Configure MAIL_FROM for Brevo.');
+} else if (mailConfigured) {
   transporter.verify()
     .then(() => console.log('SMTP connected successfully'))
     .catch(error => console.warn('SMTP verification failed', error.code));

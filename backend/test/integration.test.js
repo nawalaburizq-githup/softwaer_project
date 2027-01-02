@@ -48,7 +48,10 @@ test('API readiness and order authentication', async t => {
     assert.equal(page.status, 200);
     const html = await page.text();
     assert.match(html, /UniMarket/);
-    for (const asset of ['js/app.js', 'css/style.css', 'assets/icon.svg']) {
+    const scripts = [...html.matchAll(/src="(main-[^"]+\.js)"/g)];
+    const sheets = [...html.matchAll(/href="(styles-[^"]+\.css)"/g)];
+    assert.ok(scripts.length && sheets.length, 'Expected compiled Angular assets');
+    for (const asset of [scripts[0][1], sheets[0][1], 'assets/icon.svg']) {
       assert.ok(html.includes(asset));
       assert.equal((await fetch(base + '/' + asset)).status, 200);
     }

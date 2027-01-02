@@ -1,0 +1,108 @@
+@if(ready()){
+<form class="form" id="f" [formGroup]="form" (ngSubmit)="save()">
+  <label
+    >عنوان الإعلان<input
+      name="title"
+      formControlName="title"
+      maxlength="200"
+      placeholder="مثال: هياكل البيانات - الطبعة الرابعة"
+  /></label>
+  <div class="two">
+    <label
+      >التصنيف<select name="cat" id="cat" formControlName="cat" (change)="c.cond.setValue(options[0])">
+        @for(x of s.categories();track x.id){
+        <option [value]="x.id">{{labels.categories[x.name]}}</option>
+        }
+      </select></label
+    >
+    <label
+      >نوع العملية<select name="offer" id="offer" formControlName="offer">
+        @for(k of keys(labels.offers);track k){
+        <option [value]="k">{{labels.offers[k]}}</option>
+        }
+      </select></label
+    >
+  </div>
+  <div class="two">
+    <label
+      >حالة النسخة<select name="cond" id="cond" formControlName="cond">
+        @for(k of options;track k){
+        <option [value]="k">{{labels.conditions[k]}}</option>
+        }
+      </select></label
+    >
+    <label
+      >التخصص<select name="major" formControlName="major" (change)="c.course.reset()">
+        <option value="">بدون</option>
+        @for(x of s.majors();track x.id){
+        <option [value]="x.id">{{x.name}}</option>
+        }
+      </select></label
+    >
+  </div>
+  <label
+    >اسم الدكتور<input name="doctor" formControlName="doctor" maxlength="60" placeholder="مثال: د. أحمد خالد"
+  /></label>
+  @if(!borrow){<label
+    >ماذا تريد بالمقابل؟<input
+      name="want"
+      formControlName="want"
+      maxlength="100"
+      placeholder="مثال: كتاب قواعد البيانات أو سلايدات مادة الشبكات" /></label
+  >} @else{<label
+    >مدة الاستعارة<select name="period" formControlName="period">
+      @for(k of keys(labels.periods);track k){
+      <option [value]="k">{{labels.periods[k]}}</option>
+      }
+    </select></label
+  >}
+  <label
+    >مكان التسليم المناسب<input
+      name="place"
+      formControlName="place"
+      maxlength="60"
+      placeholder="مثال: أمام مكتبة الكلية"
+  /></label>
+  <label
+    >الجامعة<select name="uni" formControlName="uni" (change)="c.course.reset()">
+      <option value="">بدون</option>
+      @for(x of s.universities();track x.id){
+      <option [value]="x.id">{{x.name}}</option>
+      }
+    </select></label
+  >
+  <label
+    >المساق<select name="course" formControlName="course" (change)="course()">
+      <option value="">بدون</option>
+      @for(x of choices;track x.id){
+      <option [value]="x.id">{{x.courseCode}} • {{x.courseName}}</option>
+      }@if(c.course.value==='legacy'){
+      <option value="legacy">{{old?.courseName}}</option>
+      }
+    </select></label
+  >
+  @if(book){<label
+    >ISBN اختياري<input name="isbn" formControlName="isbn" maxlength="32" /><button
+      class="btn"
+      type="button"
+      [disabled]="busy()"
+      (click)="lookup()"
+    >
+      جلب عنوان الكتاب
+    </button></label
+  >}
+  <label
+    >الوصف<textarea
+      name="desc"
+      formControlName="desc"
+      rows="3"
+      maxlength="10000"
+      placeholder="الطبعة أو السنة، ما فيه من تظليل، مكان التسليم المناسب..."
+    ></textarea>
+  </label>
+  <p class="err" id="err">{{error()}}</p>
+  <button class="btn solid" type="submit" [disabled]="busy()">{{old?'حفظ التعديلات':'نشر الإعلان'}}</button>
+</form>
+} @else{
+<p class="empty">{{error()||'جارٍ التحميل…'}}</p>
+}

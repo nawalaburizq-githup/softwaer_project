@@ -1,0 +1,103 @@
+<div class="chips">
+  @for(t of tabs;track t[0]){<button
+    [attr.data-t]="t[0]"
+    [class.on]="tab()===t[0]"
+    (click)="select(t[0])"
+    [disabled]="busy()"
+  >
+    {{t[1]}}</button
+  >}
+</div>
+<div id="panel">
+  @if(busy()){
+  <p class="empty">جارٍ التحميل…</p>
+  } @else if(error()){
+  <p class="empty">{{error()}} <button class="btn" (click)="select(tab())">إعادة المحاولة</button></p>
+  } @else{ @switch(tab()){ @case('dash'){
+  <div class="stats">
+    @for(x of stats();track x[0]){
+    <div class="stat"><b>{{x[1]}}</b>{{x[0]}}</div>
+    }
+  </div>
+  @for(c of charts();track c.title){
+  <div class="stat wide">
+    <h4>{{c.title}}</h4>
+    @for(r of c.rows;track $index){
+    <div class="meter">
+      <span>{{labels.categories[r.label]||labels.offers[r.label]||r.label}}</span
+      ><i [style.width.%]="r.value*100/c.max"></i><b>{{r.value}}</b>
+    </div>
+    }@empty{
+    <p class="note">لا توجد بيانات</p>
+    }
+  </div>
+  }} @case('ads'){
+  <ul class="list">
+    @for(a of ads();track a.id){
+    <li class="row ad">
+      <div class="info">
+        <h2><a [routerLink]="['/item',a.id]">{{a.title}}</a></h2>
+        <p class="note">{{a.ownerName}} - {{labels.availability[a.status]}}</p>
+      </div>
+      <div class="side">
+        <button
+          class="btn ghost"
+          [attr.data-act]="a.status==='HIDDEN'?'show':'hide'"
+          (click)="change('/products/'+a.id+'/visibility',{hidden:a.status!=='HIDDEN'})"
+        >
+          {{a.status==='HIDDEN'?'إظهار':'إخفاء'}}
+        </button>
+        @if(s.admin()){<button class="btn ghost" (click)="remove(a.id)">حذف</button>}
+      </div>
+    </li>
+    }@empty{
+    <li class="empty">لا توجد إعلانات</li>
+    }
+  </ul>
+  } @case('users'){
+  <ul class="list">
+    @for(u of users();track u.id){
+    <li class="row ad">
+      <div class="info">
+        <h2>{{u.fullName}}</h2>
+        <p>{{u.studentNumber||u.email}} • {{labels.roles[u.role]}}</p>
+      </div>
+      @if(u.id!==s.user()?.id){
+      <div class="side">
+        <select #role aria-label="الدور" [ngModel]="u.role">
+          @for(k of keys(labels.roles);track k){
+          <option [value]="k">{{labels.roles[k]}}</option>
+          }
+        </select>
+        <button class="btn" (click)="update(u,{role:role.value})">حفظ الدور</button>
+        <button class="btn" data-act="active" (click)="update(u,{active:!u.isActive})">
+          {{u.isActive?'تعطيل':'تفعيل'}}
+        </button>
+      </div>
+      }
+    </li>
+    }
+  </ul>
+  } @case('msgs'){
+  <ul class="list">
+    @for(m of msgs();track m.id){
+    <li class="row ad">
+      <div class="info">
+        <h2>{{m.kind}}</h2>
+        <p class="meta">{{m.to==='mod'?'للمشرف':'مشكلة تقنية'}} - من {{m.from}} - {{date(m.createdAt)}}</p>
+        @if(m.ref){
+        <p class="note">المقصود: {{m.ref}}</p>
+        }
+        <p>{{m.text}}</p>
+      </div>
+      <div class="side">
+        @if(m.status==='open'){<button class="btn solid-s" (click)="resolve(m.id)">رد ومعالجة</button
+        >}@else{<span class="tag ok">تمت المعالجة</span>}
+      </div>
+    </li>
+    }@empty{
+    <li class="empty">لا توجد رسائل</li>
+    }
+  </ul>
+  } @case('reps'){<um-reports />} @case('imp'){<um-import />} }}
+</div>

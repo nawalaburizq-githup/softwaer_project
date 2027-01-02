@@ -1,0 +1,87 @@
+@if(student){
+<div class="chips" id="mode">
+  <button data-up="0" [class.on]="!up" (click)="up=false;error.set('')">دخول</button
+  ><button data-up="1" [class.on]="up" (click)="up=true;error.set('')">حساب جديد</button>
+</div>
+}
+<form class="form" id="f" [formGroup]="form" (ngSubmit)="submit()">
+  <p class="note">{{role.title}} · {{role.hint}}</p>
+  @if(up){
+  <label
+    >الجامعة (اختياري)<select name="universityId" formControlName="universityId">
+      <option value="">بدون</option>
+      @for(x of s.universities();track x.id){
+      <option [value]="x.id">{{x.name}}</option>
+      }
+    </select></label
+  >
+  <label
+    >التخصص (اختياري)<select name="majorId" formControlName="majorId">
+      <option value="">بدون</option>
+      @for(x of s.majors();track x.id){
+      <option [value]="x.id">{{x.name}}</option>
+      }
+    </select></label
+  >
+  <label
+    >الاسم<input
+      name="name"
+      formControlName="name"
+      autocomplete="name"
+      maxlength="30"
+      placeholder="اسمك كما يظهر للطلاب"
+  /></label>
+  <label
+    >البريد الإلكتروني<input
+      name="signupEmail"
+      formControlName="signupEmail"
+      type="email"
+      autocomplete="email"
+      dir="ltr" /></label
+  >} @if(student){<label
+    >الرقم الجامعي<input
+      name="uid"
+      formControlName="uid"
+      autocomplete="username"
+      inputmode="numeric"
+      dir="ltr"
+      maxlength="10" /></label
+  >} @else{<label
+    >البريد الإلكتروني<input
+      name="email"
+      formControlName="email"
+      type="email"
+      autocomplete="username"
+      dir="ltr" /></label
+  >}
+  <label
+    >كلمة المرور<input
+      name="pass"
+      formControlName="pass"
+      type="password"
+      [autocomplete]="up?'new-password':'current-password'"
+  /></label>
+  <p class="err" id="err" role="alert">{{error()}}</p>
+  <button class="btn solid" type="submit" id="send" [disabled]="busy()">{{up?'إنشاء الحساب':'دخول'}}</button>
+</form>
+<p class="count"><a class="lnk" routerLink="/forgot">نسيت كلمة المرور؟</a></p>
+@if(student){
+<div class="form">
+  <div #box id="gbtn" [hidden]="credential()">{{googleInfo()}}</div>
+  @if(credential()){
+  <form class="form" (submit)="$event.preventDefault(); google(credential(),number.value)">
+    <p class="note">لإكمال التسجيل باستخدام Google، أدخل رقمك الجامعي مرة واحدة.</p>
+    <label
+      >الرقم الجامعي<input
+        name="studentNumber"
+        [formControl]="number"
+        maxlength="10"
+        inputmode="numeric"
+        dir="ltr"
+    /></label>
+    <button class="btn solid" [disabled]="busy()">إكمال التسجيل</button>
+  </form>
+  }
+</div>
+}
+<p class="count"><a class="lnk" routerLink="/me">تغيير طريقة الدخول</a></p>
